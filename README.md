@@ -86,7 +86,7 @@ npx expo start --clear
 ## Tester och kontroller
 
 ```bash
-npm test           # 110 tester (core 76 + server 34)
+npm test           # 111 tester (core 76 + server 35)
 npm run typecheck  # core, server och appen
 npm run backtest   # validerar prognosmodellen per liga
 ```

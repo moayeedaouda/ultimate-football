@@ -23,7 +23,7 @@ export function embeddedApp(): EmbeddedApp {
   const devices = new MemoryDeviceStore();
   const none = (async () => new Response('', { status: 404 })) as unknown as typeof fetch;
   app = createApp({
-    hub, devices, votes: new MemoryVoteStore(),
+    hub, devices, votes: new MemoryVoteStore(), cors: false,
     tv: new TvService(hub, { epgFeeds: [], fetch: none }),
     live: new LiveService(hub, devices, undefined, 60_000),
     news: new NewsService([], none, () => []),

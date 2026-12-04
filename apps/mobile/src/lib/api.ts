@@ -29,8 +29,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError('Kunde inte nå servern. Kontrollera anslutningen.', 0);
   }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((body as { error?: string }).error ?? `Fel ${res.status}`, res.status);
+  const text = await res.text().catch(() => '');
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    body = undefined;
+  }
+  if (!res.ok) throw new ApiError((body as { error?: string } | undefined)?.error ?? `Fel ${res.status}`, res.status);
+  // Ett tomt eller trasigt svar är ett fel – det får aldrig visas som (tom) data.
+  if (body === undefined || body === null) throw new ApiError('Tomt svar från datakällan.', res.status);
   return body as T;
 }
 

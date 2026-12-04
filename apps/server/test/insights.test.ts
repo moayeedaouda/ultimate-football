@@ -184,3 +184,28 @@ describe('AI-verktyg för insikter', () => {
     expect(cup.available).toBe(false);
   });
 });
+
+describe('inbyggt läge i appen (React Native)', () => {
+  it('svaren behåller sitt innehåll när Response saknar body, som i React Native', async () => {
+    const Native = globalThis.Response;
+    // React Natives Response (whatwg-fetch) har ingen `body`-ström.
+    class NoBodyResponse extends Native {
+      override get body() { return null; }
+    }
+    globalThis.Response = NoBodyResponse as typeof Response;
+    try {
+      const hub = new DataHub([new OpenFootballProvider({ fetch: ofFetch, now: () => NOW })], () => NOW);
+      const devices = new MemoryDeviceStore();
+      const none = (async () => new Native('', { status: 404 })) as unknown as typeof fetch;
+      const app = createApp({
+        hub, devices, cors: false, tv: new TvService(hub, { epgFeeds: [], fetch: none }),
+        live: new LiveService(hub, devices, undefined, 60_000), news: new NewsService([], none, () => []), video: new VideoService(undefined, none),
+      });
+      expect(await (await app.request('/health')).json()).toEqual({ ok: true });
+      const tv = await (await app.request('/tv?date=2026-03-01&only=1')).json();
+      expect(tv.unavailable).toBe(true);
+    } finally {
+      globalThis.Response = Native;
+    }
+  });
+});

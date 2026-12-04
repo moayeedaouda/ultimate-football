@@ -57,7 +57,7 @@ export function TvTodaySection() {
   const { c } = useTheme();
   const follow = useFollowIds();
   const tv = useTv(isoDate(new Date()), { only: true });
-  const list = tv.data && !unavailable(tv.data) ? tv.data.entries : [];
+  const list = tv.data && !unavailable(tv.data) ? tv.data.entries ?? [] : [];
   const mine = list.filter((e) => follow.teams.includes(e.fixture.home.id) || follow.teams.includes(e.fixture.away.id) || follow.competitions.includes(e.fixture.competition.id));
   const shown = (mine.length ? mine : list).slice(0, 3);
   return (

@@ -16,6 +16,9 @@ import type { TvService } from './tv.js';
 import type Anthropic from '@anthropic-ai/sdk';
 
 export interface Services {
+  /** CORS-huvuden för webbläsare (standard: på). Av i appens inbyggda läge – där finns ingen annan origin,
+   *  och React Natives Response saknar `body`, så Hono skulle tappa svaret när middlewaren bygger om det. */
+  cors?: boolean;
   hub: DataHub;
   live: LiveService;
   news: NewsService;
@@ -42,7 +45,7 @@ const SEASON_RE = /^\d{4}(-\d{2})?$/;
 
 export function createApp(s: Services) {
   const app = new Hono();
-  app.use('*', cors({ origin: s.allowedOrigins?.includes('*') || !s.allowedOrigins ? '*' : s.allowedOrigins }));
+  if (s.cors !== false) app.use('*', cors({ origin: s.allowedOrigins?.includes('*') || !s.allowedOrigins ? '*' : s.allowedOrigins }));
   app.onError((err, c) => {
     console.error(err);
     return c.json({ error: 'Internt fel' }, 500);
