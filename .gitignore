@@ -7,3 +7,4 @@ apps/mobile/dist/
 .env.*
 !.env.example
 *.log
+apps/web-demo/build/
