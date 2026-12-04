@@ -1,0 +1,11 @@
+{
+  "name": "ultimate-football",
+  "private": true,
+  "workspaces": ["packages/core", "apps/server"],
+  "scripts": {
+    "test": "npm run test -w @ufa/core && npm run test -w @ufa/server",
+    "typecheck": "npm run typecheck -w @ufa/core && npm run typecheck -w @ufa/server && npm --prefix apps/mobile run typecheck",
+    "dev:server": "npm run dev -w @ufa/server",
+    "backtest": "npm run backtest -w @ufa/server"
+  }
+}

@@ -1,0 +1,23 @@
+{"get":"fixtures","parameters":{"id":"1035001"},"errors":[],"results":1,"response":[{
+ "fixture":{"id":1035001,"referee":"Glenn Nyberg","timezone":"UTC","date":"2026-08-02T15:00:00+00:00","timestamp":1785682800,"venue":{"id":1,"name":"Eleda Stadion","city":"Malmö"},"status":{"long":"Second Half","short":"2H","elapsed":67,"extra":null}},
+ "league":{"id":113,"name":"Allsvenskan","country":"Sweden","logo":"https://media.api-sports.io/football/leagues/113.png","flag":"https://media.api-sports.io/flags/se.svg","season":2026,"round":"Regular Season - 17"},
+ "teams":{"home":{"id":375,"name":"Malmo FF","logo":"https://media.api-sports.io/football/teams/375.png","winner":true},"away":{"id":363,"name":"AIK stockholm","logo":"https://media.api-sports.io/football/teams/363.png","winner":false}},
+ "goals":{"home":2,"away":1},
+ "score":{"halftime":{"home":1,"away":1},"fulltime":{"home":null,"away":null},"extratime":{"home":null,"away":null},"penalty":{"home":null,"away":null}},
+ "events":[
+  {"time":{"elapsed":12,"extra":null},"team":{"id":375,"name":"Malmo FF"},"player":{"id":1001,"name":"A. Spelare"},"assist":{"id":1002,"name":"B. Passare"},"type":"Goal","detail":"Normal Goal","comments":null},
+  {"time":{"elapsed":30,"extra":null},"team":{"id":363,"name":"AIK stockholm"},"player":{"id":2001,"name":"C. Anfallare"},"assist":{"id":null,"name":null},"type":"Goal","detail":"Penalty","comments":null},
+  {"time":{"elapsed":45,"extra":2},"team":{"id":363,"name":"AIK stockholm"},"player":{"id":2002,"name":"D. Back"},"assist":{"id":null,"name":null},"type":"Card","detail":"Yellow Card","comments":"Foul"},
+  {"time":{"elapsed":58,"extra":null},"team":{"id":375,"name":"Malmo FF"},"player":{"id":1003,"name":"E. Mittfalt"},"assist":{"id":null,"name":null},"type":"Goal","detail":"Normal Goal","comments":null},
+  {"time":{"elapsed":60,"extra":null},"team":{"id":363,"name":"AIK stockholm"},"player":{"id":2003,"name":"F. Ut"},"assist":{"id":2004,"name":"G. In"},"type":"subst","detail":"Substitution 1","comments":null}
+ ],
+ "lineups":[
+  {"team":{"id":375,"name":"Malmo FF"},"formation":"4-3-3","coach":{"id":50,"name":"H. Tranare","photo":null},"startXI":[{"player":{"id":1000,"name":"I. Malvakt","number":1,"pos":"G","grid":"1:1"}},{"player":{"id":1001,"name":"A. Spelare","number":9,"pos":"F","grid":"4:2"}}],"substitutes":[{"player":{"id":1009,"name":"J. Bank","number":20,"pos":"M","grid":null}}]},
+  {"team":{"id":363,"name":"AIK stockholm"},"formation":"3-5-2","coach":{"id":51,"name":"K. Coach","photo":null},"startXI":[{"player":{"id":2000,"name":"L. Keeper","number":1,"pos":"G","grid":"1:1"}}],"substitutes":[]}
+ ],
+ "statistics":[
+  {"team":{"id":375,"name":"Malmo FF"},"statistics":[{"type":"Shots on Goal","value":6},{"type":"Total Shots","value":14},{"type":"Ball Possession","value":"58%"},{"type":"Corner Kicks","value":7},{"type":"Offsides","value":null},{"type":"Passes %","value":"84%"},{"type":"expected_goals","value":"1.87"}]},
+  {"team":{"id":363,"name":"AIK stockholm"},"statistics":[{"type":"Shots on Goal","value":2},{"type":"Total Shots","value":7},{"type":"Ball Possession","value":"42%"},{"type":"Corner Kicks","value":3},{"type":"Offsides","value":2},{"type":"Passes %","value":"77%"},{"type":"expected_goals","value":"0.64"}]}
+ ],
+ "players":[{"team":{"id":375,"name":"Malmo FF"},"players":[{"player":{"id":1001,"name":"A. Spelare","photo":"p.png"},"statistics":[{"games":{"minutes":67,"rating":"7.8","position":"F"},"goals":{"total":1,"assists":0},"shots":{"total":4,"on":2},"passes":{"total":21,"key":2,"accuracy":"17"},"tackles":{"total":1,"interceptions":0},"duels":{"total":9,"won":5},"dribbles":{"success":2},"fouls":{"committed":1}}]}]}]
+}]}
