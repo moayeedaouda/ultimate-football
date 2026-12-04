@@ -4,7 +4,7 @@ Legend: **✅ Done & tested** · **🔑 Code done, needs an API key/account** ·
 
 ## Verified
 
-- `npm test`: **88 tests pass** (core 64, server 24). The phase 1 breakdown is below; phase 2 added 31 core and 12 server tests (see Phase 2).
+- `npm test`: **110 tests pass** (core 76, server 34). The phase 1 breakdown is below; phase 2 added 31 core and 12 server tests, and phase 3 added 12 core and 10 server tests.
   - Core, 33 tests:
     - Provider mapping against real response formats.
     - The PL 2024/25 table computed from real results: Liverpool 84 points; Leicester, Ipswich and Southampton relegated.
@@ -101,6 +101,32 @@ Phase 2 is the second specification: TV guide, news centre, transparent ratings,
 - There is no alias table between providers yet, so names such as "Man City" and "Manchester City FC" are matched by text only.
 - No native build (iOS/Android) has been tested.
 
+## Phase 3
+
+Phase 3 takes the strongest features from the established apps (FotMob, Sofascore, FlashScore, OneFootball, 365Scores, Forza, Fantasy Premier League). Each one is rebuilt on this app's own data and design, with a source and a method shown for every number.
+
+| Feature | Inspired by | Status | Verified with |
+|---|---|---|---|
+| Home, away and form tables (last 5) | FlashScore, FotMob | ✅ | Real data. For PL 2024/25, home + away = the full table for all 20 teams. In the app, tested on 2026/27 data. |
+| Live table (includes ongoing matches) | FlashScore, FotMob | ✅ / 🔑 | Unit test with a live match. The pill is shown only when matches are ongoing, so it needs a live source (`API_FOOTBALL_KEY`). |
+| Position chart, round by round | FotMob | ✅ | Real data. PL 2024/25 has 38 rounds and the last point equals the final table. Postponed matches count from the day they were played. Hover or tap shows the position per round. Colours were checked for colour blindness in light and dark mode, and team names stand at the end of the lines. |
+| Season forecast (chance of the title, Europe and relegation) | Opta "supercomputer", FiveThirtyEight | ✅ (tests) | 5,000 Monte Carlo simulations with the same validated model as the match forecasts. Verified on real PL 2024/25 data cut on 1 March 2025: probabilities sum correctly, and the leader (Liverpool) is the favourite. **Shown only if the model is validated and the source is up to date.** In this environment openfootball lacks results for 80 matches already played in 2026/27, so the app explains why no forecast is shown (see `v3-real-simulation-stale-source.png`). |
+| Knockout bracket | FotMob, Sofascore | ✅ | Real data: World Cup 2026 from the round of 32 to the final. The tree is linked so that each pair of winners meets in the next round. Penalties are shown, and there is a winner banner. |
+| Streaks ("obesegrade i 6 matcher", "över 2,5 mål i 5 av 6") | Sofascore, 365Scores | ✅ | Real data. Each streak is checked against its matches, and before a match only games played before kickoff count. Shows "Senaste kända resultat" and how many results are missing. |
+| Upcoming opposition (schedule difficulty 1–5) | Fantasy Premier League | ✅ | Real data. Based on the validated model's expected points, or on the table position as a fallback. The method is shown. |
+| "Vem vinner?" fan vote | Forza Football, Sofascore, 365Scores | ✅ / 🔑 | Browser and API tests. One vote per anonymous device, which can be changed until kickoff and is closed after. Shares are shown only from 10 votes, and the result is clearly labelled "inte en prognos". Votes are stored in memory, or in Supabase via migration `0003_votes.sql`. "Radera mina data" also deletes the device's votes. |
+| Calendar subscription (.ics) | Many apps ("add to calendar") | ✅ | Real data, as valid iCalendar: line folding, escaping, all-day events when the time is unknown, and no result in the title. |
+| Spoiler-free mode | Several apps | ✅ | Browser test. Results, events, statistics and ratings are hidden in match rows, cards, the match page, the bracket and the timeline until you reveal each match. Lineups and TV are still shown. |
+| AI tools | – | ✅ / 🔑 | `get_season_simulation`, `get_streaks` and `get_table_view` return sourced data (tested). Answers from Claude need `ANTHROPIC_API_KEY`. |
+
+**Deliberately not built:**
+
+- **Momentum graph, heatmaps and shot maps (Sofascore/FotMob):** these need positional or event data with coordinates (Opta, StatsBomb). Building them from results only would be invented data.
+- **Home-screen widgets and Live Activities:** these need a native build (EAS), which can't be tested here.
+- **Betting odds:** not part of the product.
+
+**Honesty rule added in this phase:** a result-based view states how up to date its data is. If the source lacks results for matches already played, the season forecast is withheld, and tables, streaks and charts show "Senaste kända resultat" and the number of missing results.
+
 ## Prediction model, walk-forward backtest (2025/26, openfootball)
 
 | League | Matches | RPS model | RPS baseline | Log-loss | Hit rate | Validated |
@@ -121,6 +147,6 @@ The Swedish leagues are not in openfootball. With API-Football, the model is fit
 4. **Video:** ScoreBat agreement, or rights holders for Allsvenskan highlights (Discovery+/the Swedish Football League's rights).
 5. **Anthropic API key** and a cost ceiling. The server has a rate limit of 10 questions per IP (topped up by 5 per minute).
 6. **EAS:** `eas init` (sets `projectId`), Apple Developer and Google Play accounts, push certificates via EAS.
-7. **Supabase:** run `supabase/migrations/0001_init.sql` and `0002_features.sql`, and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+7. **Supabase:** run `supabase/migrations/0001_init.sql`, `0002_features.sql` and `0003_votes.sql`, and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 8. **Privacy:** a privacy policy, and a GDPR data-processing record for push tokens and follows.
 9. **Hosting:** the server is a plain Node process (Fly.io, Railway, Render or similar). `ALLOWED_ORIGINS` should be restricted.

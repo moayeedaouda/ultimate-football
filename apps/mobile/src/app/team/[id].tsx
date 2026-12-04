@@ -5,8 +5,9 @@ import { Pressable, Text, View } from 'react-native';
 import { FormPills, StatTile } from '@/components/charts';
 import { FixtureList } from '@/components/match';
 import { Avatar, Card, Crest, Divider, FollowButton, KeyValue, Loading, Pill, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
+import { CalendarButton, CoverageNote, DifficultyStrip, StreakList } from '@/components/insights';
 import { AvailabilityRow, Badge, SourceLine, TestDataBadge, isDemo } from '@/components/feature';
-import { dataOf, unavailable, useAvailability, useNews, useTeam, useTeamStats, useTeamTransfers } from '@/lib/api';
+import { dataOf, unavailable, useAvailability, useNews, useTeam, useTeamInsights, useTeamStats, useTeamTransfers } from '@/lib/api';
 import { POSITION_LABEL, relativeTime } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/store';
@@ -23,6 +24,7 @@ export default function TeamScreen() {
   const lang = usePrefs((s) => s.language);
   const [tab, setTab] = useState<Tab>('overview');
   const q = useTeam(id);
+  const insights = useTeamInsights(id);
   const news = useNews([id], []);
   const following = usePrefs((s) => s.teams.some((x) => x.id === id));
   const toggle = usePrefs((s) => s.toggleFollow);
@@ -68,6 +70,30 @@ export default function TeamScreen() {
                 <Text style={{ color: c.textDim }}>{form.points} poäng av {form.matches * 3} möjliga · mål {form.goalsFor}–{form.goalsAgainst}</Text>
               </Card>
             )}
+            {(() => {
+              const ins = dataOf(insights.data);
+              if (!ins) return null;
+              return (
+                <>
+                  {ins.streaks.length > 0 && (
+                    <Card style={{ padding: space(4), gap: space(3) }}>
+                      <SectionHeader title="Sviter" icon="flame" />
+                      <StreakList streaks={ins.streaks} max={5} />
+                      <CoverageNote asOf={ins.asOf} missingResults={ins.missingResults} />
+                      <SourceTag source={insights.data && !unavailable(insights.data) ? insights.data.source : undefined} />
+                    </Card>
+                  )}
+                  {ins.difficulty.length > 0 && (
+                    <Card style={{ padding: space(4), gap: space(3) }}>
+                      <SectionHeader title="Kommande motstånd" icon="speedometer" />
+                      <DifficultyStrip items={ins.difficulty} />
+                      <CoverageNote asOf={ins.asOf} missingResults={ins.missingResults} />
+                    </Card>
+                  )}
+                </>
+              );
+            })()}
+            <View style={{ flexDirection: 'row' }}><CalendarButton path={`/teams/${encodeURIComponent(id)}/calendar.ics`} label="Lagets matcher i kalendern" /></View>
             {d?.upcoming?.length ? <><SectionHeader title={t('upcoming')} /><FixtureList fixtures={d.upcoming.slice(0, 3)} /></> : null}
             {d?.recent?.length ? <><SectionHeader title={t('results')} /><FixtureList fixtures={d.recent.slice(0, 5)} /></> : null}
             <Card>

@@ -11,6 +11,7 @@ import type { NewsService } from './news.js';
 import type { DeviceStore } from './store.js';
 import type { VideoService } from './video.js';
 import { registerFeatureRoutes } from './features.js';
+import { MemoryVoteStore, registerInsightRoutes, type VoteStore } from './insights.js';
 import type { TvService } from './tv.js';
 import type Anthropic from '@anthropic-ai/sdk';
 
@@ -23,6 +24,10 @@ export interface Services {
   analyst?: FootballAnalyst;
   allowedOrigins?: string[];
   tv: TvService;
+  /** Fansens röster. Standard: i minnet. */
+  votes?: VoteStore;
+  /** Klocka (för tester). */
+  now?: () => number;
   /** Klient för mindre AI-uppgifter (nyhetssammanfattning, elvaanalys). */
   ai?: Pick<Anthropic, 'beta'>;
 }
@@ -47,6 +52,8 @@ export function createApp(s: Services) {
 
   // Registreras före /teams/:id m.fl. så att t.ex. /teams/search inte tolkas som ett lag-id.
   registerFeatureRoutes(app, { hub: s.hub, news: s.news, tv: s.tv, ai: s.ai });
+  const votes = s.votes ?? new MemoryVoteStore();
+  registerInsightRoutes(app, { hub: s.hub, votes, now: s.now });
 
   app.get('/sources', (c) =>
     c.json({
@@ -224,7 +231,7 @@ export function createApp(s: Services) {
     return c.json({ ok: true });
   });
   app.delete('/devices/:id', async (c) => {
-    await s.devices.remove(c.req.param('id'));
+    await Promise.all([s.devices.remove(c.req.param('id')), votes.removeDevice(c.req.param('id'))]);
     return c.json({ ok: true });
   });
 

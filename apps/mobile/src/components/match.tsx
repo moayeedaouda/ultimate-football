@@ -3,6 +3,7 @@ import type { Fixture, MatchEvent } from '@ufa/core';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { isFinished, isLive, statusLabel } from '@/lib/format';
+import { useSpoiler } from '@/lib/spoiler';
 import { usePrefs } from '@/lib/store';
 import { font, radius, space, useTheme } from '@/lib/theme';
 import { Card, Crest, Divider, LiveDot } from './ui';
@@ -19,7 +20,8 @@ export function MatchRow({ f, showCompetition }: { f: Fixture; showCompetition?:
   const done = isFinished(f.status);
   const teams = usePrefs((s) => s.teams);
   const fav = teams.some((t) => t.id === f.home.id || t.id === f.away.id);
-  const winner = done && f.score.home !== null && f.score.away !== null ? (f.score.home > f.score.away ? 'home' : f.score.away > f.score.home ? 'away' : null) : null;
+  const { hidden } = useSpoiler(f);
+  const winner = !hidden && done && f.score.home !== null && f.score.away !== null ? (f.score.home > f.score.away ? 'home' : f.score.away > f.score.home ? 'away' : null) : null;
   const side = (s: 'home' | 'away') => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2.5) }}>
       <Crest uri={f[s].logo} name={f[s].name} size={20} />
@@ -27,12 +29,12 @@ export function MatchRow({ f, showCompetition }: { f: Fixture; showCompetition?:
         {f[s].shortName ?? f[s].name}
       </Text>
       <Text style={[font.score, { fontSize: 16, color: live ? c.live : c.text, minWidth: 18, textAlign: 'right', opacity: winner && winner !== s ? 0.7 : 1 }]}>
-        {f.score[s] ?? ''}
+        {hidden ? '•' : f.score[s] ?? ''}
       </Text>
     </View>
   );
   return (
-    <Pressable onPress={() => openMatch(f.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space(3), paddingHorizontal: space(4), gap: space(3), backgroundColor: pressed ? c.cardAlt : 'transparent' })} accessibilityRole="button" accessibilityLabel={`${f.home.name} mot ${f.away.name}`}>
+    <Pressable onPress={() => openMatch(f.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space(3), paddingHorizontal: space(4), gap: space(3), backgroundColor: pressed ? c.cardAlt : 'transparent' })} accessibilityRole="button" accessibilityLabel={`${f.home.name} mot ${f.away.name}${hidden ? ', resultat dolt' : ''}`}>
       <View style={{ width: 54, alignItems: 'center', gap: 3 }}>
         {live && <LiveDot />}
         <Text style={[font.small, { color: live ? c.live : f.status === 'unknown' ? c.warning : c.textDim, fontWeight: live ? '800' : '600', textAlign: 'center', fontSize: f.status === 'unknown' ? 10 : 13 }]}>
@@ -82,6 +84,7 @@ export function MatchCard({ f, highlight }: { f: Fixture; highlight?: string }) 
   const { c } = useTheme();
   const lang = usePrefs((s) => s.language);
   const live = isLive(f.status);
+  const { hidden } = useSpoiler(f);
   return (
     <Card onPress={() => openMatch(f.id)} style={{ width: 236, padding: space(4), gap: space(3), borderColor: live ? c.live : c.border, borderWidth: live ? 1 : undefined }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -99,7 +102,7 @@ export function MatchCard({ f, highlight }: { f: Fixture; highlight?: string }) 
           </View>
         ))}
         <Text style={[font.score, { fontSize: 24, color: live ? c.live : c.text, position: 'absolute', left: 0, right: 0, textAlign: 'center' }]}>
-          {f.score.home !== null ? `${f.score.home} – ${f.score.away}` : 'vs'}
+          {hidden ? '• – •' : f.score.home !== null ? `${f.score.home} – ${f.score.away}` : 'vs'}
         </Text>
       </View>
       {highlight && <Text numberOfLines={2} style={[font.tiny, { color: c.accent, fontWeight: '600' }]}>{highlight}</Text>}
@@ -152,6 +155,7 @@ export function EventTimeline({ events, homeId }: { events: MatchEvent[]; homeId
 
 export function ScoreHeader({ f }: { f: Fixture }) {
   const { c } = useTheme();
+  const { hidden, reveal } = useSpoiler(f);
   const lang = usePrefs((s) => s.language);
   const live = isLive(f.status);
   const team = (s: 'home' | 'away') => (
@@ -166,15 +170,22 @@ export function ScoreHeader({ f }: { f: Fixture }) {
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {team('home')}
         <View style={{ alignItems: 'center', minWidth: 110, gap: 4 }}>
-          <Text style={[font.score, { fontSize: 38, color: live ? c.live : c.text }]}>
-            {f.score.home !== null ? `${f.score.home} – ${f.score.away}` : new Date(f.kickoff).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}
-          </Text>
+          {hidden ? (
+            <Pressable onPress={reveal} accessibilityRole="button" accessibilityLabel="Visa resultat" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.pill, borderWidth: 1, borderColor: c.border }}>
+              <Ionicons name="eye-outline" size={16} color={c.accent} />
+              <Text style={[font.small, { color: c.text }]}>Visa resultat</Text>
+            </Pressable>
+          ) : (
+            <Text style={[font.score, { fontSize: 38, color: live ? c.live : c.text }]}>
+              {f.score.home !== null ? `${f.score.home} – ${f.score.away}` : new Date(f.kickoff).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}
+            </Text>
+          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space(2.5), paddingVertical: 3, borderRadius: radius.pill, backgroundColor: live ? c.live + '22' : c.cardAlt }}>
             {live && <LiveDot />}
             <Text style={[font.tiny, { color: live ? c.live : c.textDim }]}>{f.status === 'scheduled' ? (lang === 'sv' ? 'Ej startad' : 'Not started') : statusLabel(f, lang)}</Text>
           </View>
-          {f.halftime && <Text style={[font.tiny, { color: c.textFaint }]}>HT {f.halftime.home}–{f.halftime.away}</Text>}
-          {f.penalties && <Text style={[font.tiny, { color: c.textFaint }]}>Straffar {f.penalties.home}–{f.penalties.away}</Text>}
+          {!hidden && f.halftime && <Text style={[font.tiny, { color: c.textFaint }]}>HT {f.halftime.home}–{f.halftime.away}</Text>}
+          {!hidden && f.penalties && <Text style={[font.tiny, { color: c.textFaint }]}>Straffar {f.penalties.home}–{f.penalties.away}</Text>}
         </View>
         {team('away')}
       </View>

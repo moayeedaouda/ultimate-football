@@ -93,6 +93,9 @@ export default function Settings() {
           {(['sv', 'en'] as const).map((l) => <Pill key={l} label={l === 'sv' ? 'Svenska' : 'English'} active={prefs.language === l} onPress={() => prefs.setLanguage(l)} />)}
         </View>
       </Card>
+      <Card>
+        <ToggleRow label="Spoilerfritt läge" value={prefs.spoilerFree} onChange={prefs.setSpoilerFree} sub="Döljer resultat, händelser och betyg tills du trycker fram dem match för match. Bra om du ser matcher i efterhand." />
+      </Card>
 
       <SectionHeader title="Startsida" icon="home" />
       <Card>
@@ -138,7 +141,7 @@ export default function Settings() {
         <Divider />
         <Pressable onPress={() => { qc.clear(); }} style={{ padding: space(4) }}><Text style={{ color: c.text }}>Töm sparad matchdata (cache)</Text></Pressable>
         <Divider />
-        <Pressable onPress={() => confirm('Radera all sparad information?', 'Favoriter, inställningar, sökhistorik och notisregistrering tas bort från enheten och servern.', () => { void disablePush(prefs.deviceId); qc.clear(); prefs.resetAll(); })} style={{ padding: space(4) }}>
+        <Pressable onPress={() => confirm('Radera all sparad information?', 'Favoriter, inställningar, sökhistorik, notisregistrering och dina röster i "Vem vinner?" tas bort från enheten och servern.', () => { void disablePush(prefs.deviceId); qc.clear(); prefs.resetAll(); })} style={{ padding: space(4) }}>
           <Text style={{ color: c.loss, fontWeight: '700' }}>Radera all min data</Text>
         </Pressable>
         <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500', paddingHorizontal: space(4), paddingBottom: space(4) }]}>

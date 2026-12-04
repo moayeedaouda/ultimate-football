@@ -42,6 +42,9 @@ export const ANALYST_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { name: 'compare_competitions', description: 'Jämför ligor (eller säsonger): mål per match, hemmasegrar, oavgjort, båda lagen gör mål, över 2,5 mål, mål per halvlek.', strict: true, input_schema: obj({ competition_ids: { type: 'array', items: { type: 'string' }, description: 'Tävlings-id:n' }, season: { type: ['string', 'null'], description: 'Säsong, t.ex. "2025-26" eller null för aktuell' } }, ['competition_ids', 'season']) },
   { name: 'get_team_stats', description: 'Lagets statistik: hemma/borta, senaste 5/10, halvlekar, Form Index (prestationsbaserat när matchstatistik finns) och snitt för skott/xG/bollinnehav i senaste matcherna om källan har dem.', strict: true, input_schema: obj({ team_id: str('Lag-id') }, ['team_id']) },
   { name: 'get_news', description: 'Senaste nyheterna grupperade per händelse, med källor, tid och status (confirmed/report/rumour). Endast rubriker och korta utdrag.', strict: true, input_schema: obj({ entity_ids: { type: 'array', items: { type: 'string' }, description: 'Lag/spelar-id:n att filtrera på (tom = alla)' } }, ['entity_ids']) },
+  { name: 'get_season_simulation', description: 'Säsongssimulering för en liga (5000 Monte Carlo-körningar med den validerade prognosmodellen): förväntade poäng, chans till guld och till varje tabellzon (Europa, nedflyttning). Returnerar inget om modellen inte är validerad.', strict: true, input_schema: obj({ competition_id: str('Tävlings-id') }, ['competition_id']) },
+  { name: 'get_streaks', description: 'Pågående sviter (segrar, obesegrade, hållna nollor, mål i rad, över 2,5 mål …) för ett lag, eller för båda lagen inför en match (räknat före avspark). Ange antingen team_id eller fixture_id.', strict: true, input_schema: obj({ team_id: { type: ['string', 'null'], description: 'Lag-id eller null' }, fixture_id: { type: ['string', 'null'], description: 'Match-id eller null' } }, ['team_id', 'fixture_id']) },
+  { name: 'get_table_view', description: 'Hemmatabell, bortatabell, formtabell (senaste 5) eller livetabell för en liga, beräknad ur resultat.', strict: true, input_schema: obj({ competition_id: str('Tävlings-id'), view: { type: 'string', enum: ['home', 'away', 'form', 'live'], description: 'Vy' } }, ['competition_id', 'view']) },
 ];
 
 function out<T>(r: Result<T>, shape?: (d: T) => unknown) {
@@ -158,6 +161,21 @@ export async function runTool(ctxOrHub: ToolContext | DataHub, name: string, inp
       const ids = Array.isArray(input.entity_ids) ? (input.entity_ids as string[]) : [];
       const cl = await ctx.news.clusters(ids.length ? { tags: ids } : {});
       return { available: true, clusters: cl.slice(0, 10).map((c) => ({ id: c.id, headline: c.headline, status: c.status, sources: c.sources, updatedAt: c.updatedAt, items: c.items.slice(0, 4).map((i) => ({ title: i.title, summary: i.summary, source: i.source, url: i.url, publishedAt: i.publishedAt, status: i.status })) })) };
+    }
+    case 'get_season_simulation':
+      return out(await hub.simulation(s('competition_id')), (d) => ({ ...d, teams: d.teams.map(({ positions: _p, ...t }) => ({ ...t, team: t.team.name, teamId: t.team.id })) }));
+    case 'get_streaks': {
+      if (typeof input.fixture_id === 'string' && input.fixture_id) {
+        const md = await hub.matchDetail(input.fixture_id);
+        if (isUnavailable(md)) return out(md);
+        return out(await hub.streaksForMatch(md.data.fixture));
+      }
+      return out(await hub.teamInsights(s('team_id')), (d) => ({ streaks: d.streaks.map(({ fixtureIds: _f, ...x }) => x), upcomingDifficulty: d.difficulty.map((x) => ({ opponent: x.opponent.name, home: x.home, kickoff: x.fixture.kickoff, difficulty: x.difficulty, reason: x.reason })) }));
+    }
+    case 'get_table_view': {
+      const view = s('view');
+      if (!['home', 'away', 'form', 'live'].includes(view)) throw new Error('Ogiltig vy');
+      return out(await hub.standingsView(s('competition_id'), view as 'home'));
     }
     default:
       throw new Error(`Okänt verktyg ${name}`);

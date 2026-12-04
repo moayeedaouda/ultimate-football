@@ -2,6 +2,14 @@ import { competitionById, zoneFor } from './competitions';
 import type { Fixture, StandingRow, Standings } from './types';
 import { FINISHED_STATUSES } from './types';
 
+export interface StandingsOptions {
+  includeLive?: boolean;
+  /** Hemmatabell (bara hemmamatcher) eller bortatabell. */
+  venue?: 'home' | 'away';
+  /** Formtabell: bara varje lags senaste N matcher (efter venue-filtret). */
+  lastN?: number;
+}
+
 /**
  * Beräknar tabell från spelade matcher. Används för källor som saknar tabell-endpoint
  * (t.ex. openfootball) och för "tabellpåverkan" (live-tabell / vad-händer-om).
@@ -10,7 +18,7 @@ import { FINISHED_STATUSES } from './types';
  * poäng (förenkling: tiebreak-reglerna skiljer sig mellan ligor; källans officiella tabell
  * har alltid företräde när den finns).
  */
-export function computeStandings(competitionId: string, season: string, fixtures: Fixture[], opts: { includeLive?: boolean } = {}): Standings {
+export function computeStandings(competitionId: string, season: string, fixtures: Fixture[], opts: StandingsOptions = {}): Standings {
   const rows = new Map<string, StandingRow>();
   const results: Array<{ t: number; home: string; away: string; hg: number; ag: number }> = [];
 
@@ -33,19 +41,36 @@ export function computeStandings(competitionId: string, season: string, fixtures
   }
   results.sort((a, b) => a.t - b.t);
 
-  for (const r of results) {
-    const h = rows.get(r.home)!;
-    const a = rows.get(r.away)!;
-    h.played++; a.played++;
-    h.goalsFor += r.hg; h.goalsAgainst += r.ag;
-    a.goalsFor += r.ag; a.goalsAgainst += r.hg;
-    if (r.hg > r.ag) { h.won++; a.lost++; h.points += 3; h.form.unshift('W'); a.form.unshift('L'); }
-    else if (r.hg < r.ag) { a.won++; h.lost++; a.points += 3; a.form.unshift('W'); h.form.unshift('L'); }
-    else { h.drawn++; a.drawn++; h.points++; a.points++; h.form.unshift('D'); a.form.unshift('D'); }
-  }
+  // Vilka (match, sida) som räknas: venue-filter först, sedan lagets senaste N.
+  const counts = (side: 'home' | 'away') => (opts.venue ? opts.venue === side : true);
+  const included = new Set<string>();
+  const perTeam = new Map<string, string[]>();
+  results.forEach((r, i) => {
+    for (const side of ['home', 'away'] as const) {
+      if (!counts(side)) continue;
+      const key = `${i}:${side}`;
+      const list = perTeam.get(r[side]) ?? [];
+      list.push(key);
+      perTeam.set(r[side], list);
+    }
+  });
+  for (const list of perTeam.values()) for (const k of opts.lastN ? list.slice(-opts.lastN) : list) included.add(k);
+
+  const apply = (row: StandingRow, gf: number, ga: number) => {
+    row.played++;
+    row.goalsFor += gf; row.goalsAgainst += ga;
+    if (gf > ga) { row.won++; row.points += 3; row.form.unshift('W'); }
+    else if (gf < ga) { row.lost++; row.form.unshift('L'); }
+    else { row.drawn++; row.points++; row.form.unshift('D'); }
+  };
+  results.forEach((r, i) => {
+    if (included.has(`${i}:home`)) apply(rows.get(r.home)!, r.hg, r.ag);
+    if (included.has(`${i}:away`)) apply(rows.get(r.away)!, r.ag, r.hg);
+  });
 
   const h2hPoints = (teamId: string, group: Set<string>) =>
-    results.reduce((p, r) => {
+    results.reduce((p, r, i) => {
+      if (!included.has(`${i}:home`) && !included.has(`${i}:away`)) return p;
       if (!group.has(r.home) || !group.has(r.away)) return p;
       if (r.home === teamId) return p + (r.hg > r.ag ? 3 : r.hg === r.ag ? 1 : 0);
       if (r.away === teamId) return p + (r.ag > r.hg ? 3 : r.hg === r.ag ? 1 : 0);
@@ -67,9 +92,11 @@ export function computeStandings(competitionId: string, season: string, fixtures
   });
 
   const def = competitionById(competitionId);
+  const partial = !!(opts.venue || opts.lastN);
   list.forEach((r, i) => {
     r.rank = i + 1;
-    const z = zoneFor(def, r.rank);
+    // Zoner (CL, nedflyttning …) gäller bara den riktiga tabellen, inte hemma/borta/form.
+    const z = partial ? undefined : zoneFor(def, r.rank);
     if (z) { r.zone = z.zone; r.zoneLabel = z.label; }
   });
   return { competitionId, season, rows: list };

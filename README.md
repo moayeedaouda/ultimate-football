@@ -38,6 +38,22 @@ The app has ten sections: **Hem, Live, Matcher, Nyheter, TV-guide, Ligor, Spelar
 On phones five of them are tabs and the rest are reached via **Mer**. On wide screens (≥ 900 px) all ten are shown in a left rail.
 See [STATUS.md](docs/STATUS.md#phase-2) for what is verified with real data, what is verified only with test data, and what needs keys.
 
+### Phase 3 – the best features from the established apps
+
+Each of these takes inspiration from a feature in a well-known app; nothing is copied:
+
+- Home, away, form (last 5) and live tables (FlashScore/FotMob).
+- Position chart, round by round (FotMob).
+- Season forecast, a Monte Carlo simulation run only with a validated model and up-to-date results.
+- Knockout bracket with penalties (FotMob/Sofascore).
+- Streaks, such as "obesegrade i 6 matcher" (Sofascore/365Scores).
+- Schedule difficulty (FPL style).
+- Fan votes in "Vem vinner?" (Forza/Sofascore).
+- Calendar subscription (.ics).
+- Spoiler-free mode.
+
+See [STATUS.md](docs/STATUS.md#phase-3).
+
 ### Test data
 
 `DEMO_DATA=1` in `apps/server/.env` turns on a separate, invented league ("Testligan"). Its ids all start with `demo:`, and every view shows a **TESTDATA** badge.
@@ -46,7 +62,7 @@ It never mixes with real data and must never be enabled in production.
 ## Checks
 
 ```bash
-npm test           # 88 tests (core 64 + server 24)
+npm test           # 110 tests (core 76 + server 34)
 npm run typecheck  # core, server, mobile
 npm run backtest   # walk-forward validation of the prediction model per league
 ```

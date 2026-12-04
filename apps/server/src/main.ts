@@ -12,11 +12,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import { demoBroadcasts, demoNews } from './demo.js';
 import { DigestService } from './digest.js';
 import { editorialFromFile, TvService } from './tv.js';
+import { MemoryVoteStore, SupabaseVoteStore } from './insights.js';
 
 const cfg = loadConfig();
 const providers = buildProviders(cfg);
 const hub = new DataHub(providers);
 const devices = cfg.supabaseUrl && cfg.supabaseServiceKey ? new SupabaseDeviceStore(cfg.supabaseUrl, cfg.supabaseServiceKey) : new MemoryDeviceStore();
+const votes = cfg.supabaseUrl && cfg.supabaseServiceKey ? new SupabaseVoteStore(cfg.supabaseUrl, cfg.supabaseServiceKey) : new MemoryVoteStore();
 const liveProvider = providers.find((p) => p.isLiveSource);
 const live = new LiveService(hub, devices, new ExpoPushSender(cfg.expoAccessToken), liveProvider?.liveRefreshMs ?? 60_000);
 // Entiteter (lag/ligor) för taggning av nyheter → personligt flöde per följt lag.
@@ -37,7 +39,7 @@ const analyst = ai ? new FootballAnalyst({ hub, tv, news }, ai) : undefined;
 const digest = new DigestService(hub, devices, live, news, tv);
 digest.start();
 
-const app = createApp({ hub, live, news, video, devices, analyst, tv, ai, allowedOrigins: cfg.allowedOrigins });
+const app = createApp({ hub, live, news, video, devices, analyst, tv, ai, votes, allowedOrigins: cfg.allowedOrigins });
 
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {
   console.log(`Ultimate Football API på http://localhost:${info.port}`);

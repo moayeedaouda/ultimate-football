@@ -3,6 +3,7 @@ import type {
   MatchRatings, NewsCluster, PlayerProfile, SavedXI, TimelineItem, Transfer, TransferRadar, TvGuideEntry, XIAnalysis,
   BacktestResult, Fixture, compareCompetitions as CompareCompetitionsFn, compareTeams as CompareTeamsFn, teamSplits as TeamSplitsFn, MatchDetail, MatchPrediction, NewsItem, Player, PlayerComparison, Result, SearchDoc,
   SeasonPlayerStats, Sourced, Standings, StandingRow, Team, TeamForm, Unavailable, VideoItem,
+  Bracket, FixtureDifficulty, PositionHistory, SeasonSimulation, StandingsView, Streak,
 } from '@ufa/core';
 import { keepPreviousData, useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import Constants from 'expo-constants';
@@ -56,6 +57,15 @@ export const api = {
   videos: (teams?: string[]) => request<Result<VideoItem[]>>(`/videos${teams?.length ? `?teams=${enc(teams.join(','))}` : ''}`),
   ask: (body: { question: string; context?: Record<string, string>; history?: Array<{ role: 'user' | 'assistant'; content: string }> }) =>
     request<AnalystAnswer>('/ai/ask', { method: 'POST', body: JSON.stringify(body) }),
+  // --- Insikter (fas 3) ---
+  tableView: (id: string, view: StandingsView) => request<Result<Standings & { view: StandingsView; note: string; liveMatches?: number }>>(`/competitions/${enc(id)}/table?view=${view}`),
+  positionHistory: (id: string) => request<Result<PositionHistory>>(`/competitions/${enc(id)}/history`),
+  simulation: (id: string) => request<Result<SeasonSimulation>>(`/competitions/${enc(id)}/simulation`),
+  bracket: (id: string) => request<Result<Bracket>>(`/competitions/${enc(id)}/bracket`),
+  matchStreaks: (id: string) => request<Result<{ home: Streak[]; away: Streak[]; basis: string; asOf: string | null; missingResults: number }>>(`/matches/${enc(id)}/streaks`),
+  teamInsights: (id: string) => request<Result<{ streaks: Streak[]; difficulty: FixtureDifficulty[]; asOf: string | null; missingResults: number }>>(`/teams/${enc(id)}/insights`),
+  votes: (id: string, deviceId: string) => request<VoteResult | Unavailable>(`/matches/${enc(id)}/votes?deviceId=${enc(deviceId)}`),
+  vote: (id: string, deviceId: string, choice: VoteChoice) => request<VoteResult>(`/matches/${enc(id)}/votes`, { method: 'POST', body: JSON.stringify({ deviceId, choice }) }),
   // --- Nya funktioner ---
   catalog: (p: Record<string, string | undefined>) => request<{ items: CatalogEntry[]; total: number; countries: string[] }>(`/catalog${qs(p)}`),
   tv: (date: string, p: { channels?: string; free?: boolean; only?: boolean } = {}) =>
@@ -192,5 +202,22 @@ export const useFinder = (p: Record<string, string | undefined>) => q(['finder',
 export const useGraph = (id: string) => q(['graph', id], () => api.graph(id), { staleTime: 30 * 60_000 });
 export const useFeed = (body: { teams: string[]; players: string[]; competitions: string[] }) => q(['feed', body], () => api.feed(body), { staleTime: 5 * 60_000 });
 export const useVideos = (teams?: string[]) => q(['videos', teams], () => api.videos(teams), { staleTime: 10 * 60_000 });
+
+export type VoteChoice = 'home' | 'draw' | 'away';
+export interface VoteResult { fixtureId: string; open: boolean; total: number; counts: Record<VoteChoice, number>; shares: Record<VoteChoice, number> | null; mine: VoteChoice | null; note: string }
+
+/** Prenumerationslänk för kalendern (webcal på mobil, https på webben). */
+export const calendarUrl = (path: string, webcal: boolean) => {
+  const url = `${API_URL}${path}`;
+  return webcal ? url.replace(/^https?:/, 'webcal:') : url;
+};
+
+export const useTableView = (id: string, view: StandingsView | null) => q(['tableView', id, view], () => api.tableView(id, view!), { enabled: !!view, staleTime: view === 'live' ? 15_000 : 5 * 60_000, refetchInterval: view === 'live' ? LIVE_POLL_MS : false });
+export const usePositionHistory = (id: string, enabled = true) => q(['posHistory', id], () => api.positionHistory(id), { enabled, staleTime: 30 * 60_000 });
+export const useSimulation = (id: string, enabled = true) => q(['simulation', id], () => api.simulation(id), { enabled, staleTime: 60 * 60_000 });
+export const useBracket = (id: string, enabled = true) => q(['bracket', id], () => api.bracket(id), { enabled, staleTime: 10 * 60_000 });
+export const useMatchStreaks = (id: string, enabled = true) => q(['matchStreaks', id], () => api.matchStreaks(id), { enabled, staleTime: 30 * 60_000 });
+export const useTeamInsights = (id: string) => q(['teamInsights', id], () => api.teamInsights(id), { staleTime: 30 * 60_000 });
+export const useVotes = (id: string, deviceId: string, enabled = true) => q(['votes', id], () => api.votes(id, deviceId), { enabled, staleTime: 30_000 });
 
 export type { Fixture, MatchDetail, StandingRow, Standings, SeasonPlayerStats, NewsItem, Player, Team };

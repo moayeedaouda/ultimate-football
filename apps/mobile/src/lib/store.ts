@@ -47,6 +47,10 @@ export interface PrefsState {
   };
   deviceId: string;
   rememberSearches: boolean;
+  /** Spoilerfritt läge: resultat döljs tills man trycker fram dem. */
+  spoilerFree: boolean;
+  /** Matcher vars resultat användaren har visat i spoilerfritt läge. */
+  revealed: string[];
 
   setTheme(t: PrefsState['theme']): void;
   setLanguage(l: PrefsState['language']): void;
@@ -57,6 +61,8 @@ export interface PrefsState {
   addSearch(q: string): void;
   clearSearches(): void;
   setRememberSearches(v: boolean): void;
+  setSpoilerFree(v: boolean): void;
+  reveal(fixtureId: string): void;
   moveSection(id: HomeSection, dir: -1 | 1): void;
   toggleSection(id: HomeSection): void;
   setNotifications(n: Partial<PrefsState['notifications']>): void;
@@ -84,6 +90,8 @@ const initial = () => ({
   notifications: { enabled: false, types: {}, overrides: {} },
   deviceId: randomId(),
   rememberSearches: true,
+  spoilerFree: false,
+  revealed: [] as string[],
 });
 
 export const usePrefs = create<PrefsState>()(
@@ -102,6 +110,8 @@ export const usePrefs = create<PrefsState>()(
       saveLineup: (xi) => set((s) => ({ lineups: [{ ...xi, updatedAt: new Date().toISOString() }, ...s.lineups.filter((x) => x.id !== xi.id)] })),
       deleteLineup: (id) => set((s) => ({ lineups: s.lineups.filter((x) => x.id !== id) })),
       clearSearches: () => set({ recentSearches: [] }),
+      setSpoilerFree: (v) => set({ spoilerFree: v, revealed: [] }),
+      reveal: (id) => set((st) => ({ revealed: [id, ...st.revealed.filter((x) => x !== id)].slice(0, 200) })),
       setRememberSearches: (v) => set(v ? { rememberSearches: true } : { rememberSearches: false, recentSearches: [] }),
       moveSection: (id, dir) =>
         set((s) => {

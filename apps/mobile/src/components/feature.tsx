@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { openMatch } from '@/components/match';
 import { Avatar, Card, Crest, Divider } from '@/components/ui';
 import { addDays, dayLabel, isoDate, relativeTime } from '@/lib/format';
+import { stripScore, useSpoiler } from '@/lib/spoiler';
 import { usePrefs } from '@/lib/store';
 import { font, radius, space, useTheme } from '@/lib/theme';
 
@@ -181,13 +182,14 @@ export function TimelineRow({ it }: { it: TimelineItem }) {
     else void WebBrowser.openBrowserAsync(it.link.id);
   };
   const demo = it.entityIds.some((x) => x.startsWith('demo:')) || it.source === 'demo';
+  const { hidden } = useSpoiler((it.kind === 'result' || it.kind === 'live') && it.link?.type === 'match' ? { id: it.link.id } : undefined);
   return (
     <Pressable onPress={open} style={{ flexDirection: 'row', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3), alignItems: 'flex-start' }}>
       <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: it.kind === 'live' ? c.live : c.cardAlt, alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name={TL_ICON[it.kind]} size={15} color={it.kind === 'live' ? '#fff' : c.accent} />
       </View>
       <View style={{ flex: 1, gap: 3 }}>
-        <Text style={[font.body, { color: c.text }]}>{it.title}</Text>
+        <Text style={[font.body, { color: c.text }]}>{hidden ? stripScore(it.title) : it.title}</Text>
         {it.body && <Text style={[font.small, { color: c.textDim, fontWeight: '400' }]}>{it.body}</Text>}
         <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'center', flexWrap: 'wrap' }}>
           {it.kind === 'news' && it.status && <NewsStatusBadge status={it.status as NewsStatus} />}

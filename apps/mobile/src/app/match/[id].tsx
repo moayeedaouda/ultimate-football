@@ -9,7 +9,9 @@ import { EventTimeline, ScoreHeader } from '@/components/match';
 import { Card, Divider, ErrorState, Loading, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
 import { ClusterCard, TestDataBadge, TvEntryCard, isDemo } from '@/components/feature';
 import { RatingsView } from '@/components/ratings';
-import { dataOf, unavailable, useAnalysis, useImpact, useMatch, useMatchNews, useMatchTv, usePrediction, useRatings, useSources } from '@/lib/api';
+import { CoverageNote, StreakList, VoteCard } from '@/components/insights';
+import { useSpoiler } from '@/lib/spoiler';
+import { dataOf, unavailable, useAnalysis, useImpact, useMatch, useMatchNews, useMatchStreaks, useMatchTv, usePrediction, useRatings, useSources } from '@/lib/api';
 import { capabilityText } from '@/lib/capabilities';
 import { isFinished, pct, STAT_LABEL } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -40,6 +42,8 @@ export default function MatchCenter() {
   const tv = useMatchTv(id, tab === 'tv' || tab === 'overview');
   const news = useMatchNews(id, tab === 'news');
   const post = useAnalysis(id, tab === 'post');
+  const streaks = useMatchStreaks(id, !!md && ((tab === 'overview' && md.fixture.status === 'scheduled') || tab === 'analysis'));
+  const { hidden, reveal } = useSpoiler(md?.fixture);
 
   if (q.isPending) return <Loading label={t('loading')} />;
   if (q.isError) return <Screen><ErrorState error={q.error} onRetry={() => void q.refetch()} /></Screen>;
@@ -56,13 +60,39 @@ export default function MatchCenter() {
   const tvEntry = tv.data && !unavailable(tv.data) ? tv.data : undefined;
 
   const keyEvents = (md.events ?? []).filter((e) => e.type !== 'substitution');
+  // Spoilerfritt läge: flikar som avslöjar resultatet visas först när användaren valt att se det.
+  const block = hidden && !['lineups', 'tv', 'comments'].includes(tab);
+  const st = dataOf(streaks.data);
+  const streakCard = st && (st.home.length > 0 || st.away.length > 0) ? (
+    <Card style={{ padding: space(4), gap: space(3) }}>
+      <SectionHeader title="Sviter inför matchen" icon="flame" />
+      {(['home', 'away'] as const).map((side) => (
+        <View key={side} style={{ gap: space(1.5) }}>
+          <Text style={[font.small, { color: c.textDim }]}>{f[side].shortName ?? f[side].name}</Text>
+          <StreakList streaks={st[side]} max={3} emptyText="Inga anmärkningsvärda sviter." />
+        </View>
+      ))}
+      <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500' }]}>{st.basis}</Text>
+      <CoverageNote asOf={st.asOf} missingResults={st.missingResults} />
+    </Card>
+  ) : null;
   const pitchWidth = Math.min(width - space(8), 420);
 
   return (
     <>
       <Stack.Screen options={{ title: `${f.home.shortName ?? f.home.name} – ${f.away.shortName ?? f.away.name}` }} />
       <Screen header={<><ScoreHeader f={f} /><View style={{ paddingHorizontal: space(3), paddingVertical: space(2), backgroundColor: c.surface }}><Tabs tabs={tabs} value={tab} onChange={setTab} /></View></>} onRefresh={() => void q.refetch()} refreshing={q.isRefetching}>
-        {tab === 'overview' && (
+        {block && (
+          <Card style={{ padding: space(5), gap: space(3), alignItems: 'center' }}>
+            <Ionicons name="eye-off-outline" size={28} color={c.textDim} />
+            <Text style={[font.h3, { color: c.text, textAlign: 'center' }]}>Spoilerfritt läge</Text>
+            <Text style={[font.small, { color: c.textDim, textAlign: 'center', fontWeight: '400' }]}>Resultat, händelser, statistik och betyg är dolda så att du kan se matchen i efterhand. Uppställningar och TV-info visas ändå.</Text>
+            <Pressable onPress={reveal} accessibilityRole="button" style={{ paddingHorizontal: space(4), paddingVertical: space(2.5), borderRadius: radius.pill, backgroundColor: c.accent }}>
+              <Text style={[font.small, { color: c.accentText, fontWeight: '700' }]}>Visa resultat för den här matchen</Text>
+            </Pressable>
+          </Card>
+        )}
+        {!block && tab === 'overview' && (
           <>
             {isDemo(f.id) && <TestDataBadge />}
             {md.notes?.map((n) => <UnavailableNote key={n} compact info={n} />)}
@@ -92,6 +122,8 @@ export default function MatchCenter() {
                 ))}
               </Card>
             )}
+            {upcoming && <VoteCard fixtureId={f.id} homeName={f.home.shortName ?? f.home.name} awayName={f.away.shortName ?? f.away.name} />}
+            {upcoming && streakCard}
             {upcoming && p?.prediction && (
               <Card style={{ padding: space(4), gap: space(3) }} onPress={() => setTab('analysis')}>
                 <SectionHeader title={t('prediction')} icon="telescope" action="Detaljer" onAction={() => setTab('analysis')} />
@@ -112,7 +144,7 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'stats' && (
+        {!block && tab === 'stats' && (
           <>
             <Missing md={md} cap="matchStats" />
             {md.stats && (
@@ -126,7 +158,7 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'lineups' && (
+        {!block && tab === 'lineups' && (
           <>
             <Missing md={md} cap="lineups" />
             {md.lineups && md.lineups.length > 0 && (
@@ -160,7 +192,7 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'events' && (
+        {!block && tab === 'events' && (
           <>
             <Missing md={md} cap="events" />
             {md.events && md.events.length > 0 && <Card style={{ paddingHorizontal: space(4), paddingVertical: space(2) }}><EventTimeline events={md.events} homeId={f.home.id} /></Card>}
@@ -168,23 +200,23 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'ratings' && (
+        {!block && tab === 'ratings' && (
           ratings.isPending ? <Loading label="Räknar betyg…" /> : unavailable(ratings.data) ? <UnavailableNote info={ratings.data} /> : dataOf(ratings.data) ? (
             <RatingsView r={dataOf(ratings.data)!} names={{ home: { id: f.home.id, name: f.home.name }, away: { id: f.away.id, name: f.away.name } }} />
           ) : null
         )}
 
-        {tab === 'tv' && (
+        {!block && tab === 'tv' && (
           tv.isPending ? <Loading /> : unavailable(tv.data) ? <UnavailableNote info={tv.data} /> : tvEntry ? <TvEntryCard e={tvEntry} /> : null
         )}
 
-        {tab === 'news' && (
+        {!block && tab === 'news' && (
           news.isPending ? <Loading /> : news.data && unavailable(news.data) ? <UnavailableNote info={news.data} /> : news.data && 'data' in news.data && (
             news.data.data.length ? news.data.data.slice(0, 15).map((cl) => <ClusterCard key={cl.id} cl={cl} />) : <Text style={{ color: c.textDim }}>Inga nyheter om matchen i anslutna källor.</Text>
           )
         )}
 
-        {tab === 'post' && (
+        {!block && tab === 'post' && (
           post.isPending ? <Loading /> : unavailable(post.data) ? <UnavailableNote info={post.data} /> : dataOf(post.data) && (() => {
             const a = dataOf(post.data)!;
             return (
@@ -210,7 +242,7 @@ export default function MatchCenter() {
           })()
         )}
 
-        {tab === 'impact' && (
+        {!block && tab === 'impact' && (
           impact.isPending ? <Loading /> : unavailable(impact.data) ? <UnavailableNote info={impact.data} /> : dataOf(impact.data) ? (
             <>
               <Card style={{ padding: space(4), gap: space(2) }}>
@@ -227,8 +259,9 @@ export default function MatchCenter() {
           ) : null
         )}
 
-        {tab === 'analysis' && (
+        {!block && tab === 'analysis' && (
           <>
+            {streakCard}
             {pred.isPending ? <Loading label="Beräknar…" /> : unavailable(pred.data) ? <UnavailableNote info={pred.data} /> : p && (
               <>
                 {p.prediction ? (
@@ -269,7 +302,7 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'tactical' && (
+        {!block && tab === 'tactical' && (
           <>
             <Card style={{ padding: space(4), gap: space(2) }}>
               <SectionHeader title="Taktisk analys" icon="git-network" />
@@ -283,7 +316,7 @@ export default function MatchCenter() {
           </>
         )}
 
-        {tab === 'comments' && <UnavailableNote info="Livekommentarer kräver en licensierad kommentarskälla. Ingen sådan är ansluten, så funktionen är avstängd i stället för att visa genererad text som om den vore riktig." />}
+        {!block && tab === 'comments' && <UnavailableNote info="Livekommentarer kräver en licensierad kommentarskälla. Ingen sådan är ansluten, så funktionen är avstängd i stället för att visa genererad text som om den vore riktig." />}
 
         <SourceTag source={unavailable(q.data) ? undefined : q.data?.source} />
         {sources.data && !unavailable(q.data) && q.data?.source.live && <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500' }]}>{sources.data.football.find((s) => !unavailable(q.data) && s.id === q.data?.source.provider)?.attribution}</Text>}

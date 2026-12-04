@@ -11,9 +11,16 @@ import type {
 import type { CatalogEntry } from './providers/provider';
 import { rateMatch, type MatchRatings } from './ratings';
 import { summarizeCompetition, type CompetitionSummary } from './analytics';
-import { isUnavailable, LIVE_STATUSES } from './types';
+import { FINISHED_STATUSES, isUnavailable, LIVE_STATUSES } from './types';
+import { computeStandings } from './standings';
+import { type Bracket, resultsCoverage, fixtureDifficulty, type FixtureDifficulty, knockoutBracket, matchStreaks, positionHistory, type PositionHistory, simulateSeason, type SeasonSimulation, type Streak, teamStreaks } from './insights';
+import type { ModelParams } from './prediction';
+
+export type StandingsView = 'home' | 'away' | 'form' | 'live';
 
 const MIN = 60_000;
+/** Fler saknade resultat än så här → ingen säsongssimulering (tabellen är inaktuell). */
+const MAX_MISSING_FOR_SIM = 3;
 
 export interface PredictionResult {
   fixture: Fixture;
@@ -342,6 +349,133 @@ export class DataHub {
 
   indexDocs(docs: SearchDoc[]) {
     this.search.add(docs);
+  }
+
+  // --- Insikter ur matchresultat (sviter, tabellvyer, simulering, utslagsträd) ---
+
+  private models = new Map<string, Promise<ModelParams | null>>();
+  private sims = new Map<string, Promise<Result<SeasonSimulation>>>();
+
+  /** Anpassad modell för tävlingen – bara om den klarat valideringen, annars null. Cachas per dygn. */
+  validatedModel(competitionId: string): Promise<ModelParams | null> {
+    const key = `${competitionId}:${Math.floor(this.now() / 86_400_000)}`;
+    let p = this.models.get(key);
+    if (!p) {
+      p = (async () => {
+        const v = await this.validation(competitionId);
+        if (!v?.validated) return null;
+        const obs = observationsFromFixtures(await this.history(competitionId));
+        return obs.length ? fitModel(obs, this.now()) : null;
+      })().catch(() => null);
+      this.models.set(key, p);
+    }
+    return p;
+  }
+
+  /** Hemma-, borta-, form- (senaste 5) eller livetabell, beräknad ur matchresultaten. */
+  async standingsView(competitionId: string, view: StandingsView, season?: string): Promise<Result<Standings & { view: StandingsView; note: string; liveMatches?: number; asOf: string | null; missingResults: number }>> {
+    const def = competitionById(competitionId);
+    if (def && def.type !== 'league') return this.unavailable('standings', 'not-provided', 'Tabellvyer finns bara för ligor.');
+    const s = season ?? this.season(competitionId);
+    const fx = await this.competitionFixtures(competitionId, s);
+    if (isUnavailable(fx)) return fx;
+    const liveMatches = fx.data.filter((f) => LIVE_STATUSES.has(f.status)).length;
+    const table = computeStandings(competitionId, s, fx.data, view === 'live' ? { includeLive: true } : view === 'form' ? { lastN: 5 } : { venue: view });
+    const note = {
+      home: 'Hemmatabell: bara lagens hemmamatcher.',
+      away: 'Bortatabell: bara lagens bortamatcher.',
+      form: 'Formtabell: varje lags senaste 5 matcher.',
+      live: liveMatches ? `Livetabell: inkluderar ställningen i ${liveMatches} pågående ${liveMatches === 1 ? 'match' : 'matcher'}. Ändras när målen kommer.` : 'Inga pågående matcher – livetabellen är samma som den beräknade tabellen.',
+    }[view];
+    const cov = resultsCoverage(fx.data, this.now());
+    const missing = cov.missingResults ? ` ${cov.missingResults} spelade matcher saknar resultat i källan och ingår inte.` : '';
+    return { data: { ...table, view, note: `${note} Beräknad ur matchresultat; den officiella tabellen kan ha andra särskiljningsregler.${missing}`, liveMatches, ...cov }, source: fx.source };
+  }
+
+  async positionHistory(competitionId: string, season?: string): Promise<Result<PositionHistory>> {
+    const def = competitionById(competitionId);
+    if (def && def.type !== 'league') return this.unavailable('standings', 'not-provided', 'Tabellkurvan finns bara för ligor.');
+    const s = season ?? this.season(competitionId);
+    const fx = await this.competitionFixtures(competitionId, s);
+    if (isUnavailable(fx)) return fx;
+    const h = positionHistory(competitionId, s, fx.data);
+    if (h.steps.length === 0) return this.unavailable('standings', 'not-provided', 'Inga spelade matcher ännu den här säsongen.');
+    const cov = resultsCoverage(fx.data, this.now());
+    if (cov.missingResults) h.method += ` ${cov.missingResults} spelade matcher saknar resultat i källan – kurvan slutar vid senaste kända resultat.`;
+    return { data: h, source: fx.source };
+  }
+
+  /** Säsongssimulering – endast med validerad modell. Cachas per timme. */
+  simulation(competitionId: string): Promise<Result<SeasonSimulation>> {
+    const key = `${competitionId}:${Math.floor(this.now() / 3_600_000)}`;
+    let p = this.sims.get(key);
+    if (!p) {
+      p = (async (): Promise<Result<SeasonSimulation>> => {
+        const def = competitionById(competitionId);
+        if (def && def.type !== 'league') return this.unavailable('standings', 'not-provided', 'Säsongssimulering finns bara för ligor.');
+        const s = this.season(competitionId);
+        const fx = await this.competitionFixtures(competitionId, s);
+        if (isUnavailable(fx)) return fx;
+        const remaining = fx.data.filter((f) => !FINISHED_STATUSES.has(f.status) && f.status !== 'cancelled' && f.status !== 'abandoned');
+        if (remaining.length === 0) return this.unavailable('standings', 'not-provided', 'Säsongen är färdigspelad – sluttabellen gäller.');
+        // En simulering som utgår från en inaktuell tabell vore missvisande: kräv aktuella resultat.
+        const cov = resultsCoverage(fx.data, this.now());
+        if (cov.missingResults > MAX_MISSING_FOR_SIM) {
+          const asOf = cov.asOf ? new Date(cov.asOf).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' }) : 'okänt datum';
+          return this.unavailable('standings', 'not-provided', `Källan saknar resultat för ${cov.missingResults} redan spelade matcher (senaste kända resultat: ${asOf}). En säsongsprognos från en inaktuell tabell vore missvisande och visas därför inte. Med en livekälla (t.ex. API_FOOTBALL_KEY) blir prognosen aktuell.`);
+        }
+        const v = await this.validation(competitionId);
+        const model = await this.validatedModel(competitionId);
+        if (!model) {
+          return this.unavailable('standings', 'not-provided', v
+            ? `Prognosmodellen är inte validerad för ${def?.name ?? fx.data[0]?.competition.name ?? competitionId} (${v.matches} testmatcher). Ingen simulering visas.`
+            : 'För lite historik för att validera en modell. Ingen simulering visas.');
+        }
+        const sim = simulateSeason(competitionId, s, fx.data, model, { iterations: 5000, seed: Math.floor(this.now() / 3_600_000) });
+        if (cov.missingResults > 0) sim.notes.push(`${cov.missingResults} spelade ${cov.missingResults === 1 ? 'match saknar' : 'matcher saknar'} resultat i källan och simuleras som om de inte vore spelade.`);
+        return { data: sim, source: fx.source };
+      })().catch((e) => this.unavailable('standings', 'error', `Simuleringen misslyckades: ${(e as Error).message}`));
+      this.sims.set(key, p);
+      if (this.sims.size > 50) this.sims.delete(this.sims.keys().next().value!);
+    }
+    return p;
+  }
+
+  async bracket(competitionId: string, season?: string): Promise<Result<Bracket>> {
+    const s = season ?? this.season(competitionId);
+    const fx = await this.competitionFixtures(competitionId, s);
+    if (isUnavailable(fx)) return fx;
+    const b = knockoutBracket(fx.data);
+    if (!b) return this.unavailable('fixtures', 'not-provided', 'Tävlingen har inga utslagsmatcher i källan (ännu).');
+    return { data: b, source: fx.source };
+  }
+
+  /** Sviter inför/efter en match, räknat i tävlingens matchdata. */
+  async streaksForMatch(fixture: Fixture): Promise<Result<ReturnType<typeof matchStreaks>>> {
+    const fx = await this.history(fixture.competition.id);
+    if (fx.length === 0) return this.unavailable('fixtures', 'not-provided', 'Ingen matchhistorik tillgänglig för tävlingen.');
+    const provider = this.byPrefix(fixture.id) ?? this.providers[0]!;
+    return this.wrap(provider, matchStreaks(fixture, fx, this.now()));
+  }
+
+  /** Lagets sviter (alla tävlingar i källan) och svårighetsgrad för kommande matcher. */
+  async teamInsights(teamId: string): Promise<Result<{ streaks: Streak[]; difficulty: FixtureDifficulty[]; asOf: string | null; missingResults: number }>> {
+    const fx = await this.teamFixtures(teamId);
+    if (isUnavailable(fx)) return fx;
+    const streaks = teamStreaks(teamId, fx.data, { before: this.now() });
+    const upcoming = fx.data.filter((f) => f.status === 'scheduled' && Date.parse(f.kickoff) >= this.now() - 3 * 3_600_000).slice(0, 5);
+    const comps = [...new Set(upcoming.map((f) => f.competition.id))];
+    const difficulty: FixtureDifficulty[] = [];
+    for (const comp of comps) {
+      const [model, table] = await Promise.all([
+        this.validatedModel(comp),
+        competitionById(comp)?.type === 'league' ? this.standings(comp) : Promise.resolve(undefined),
+      ]);
+      const compFixtures = upcoming.filter((f) => f.competition.id === comp);
+      difficulty.push(...fixtureDifficulty(teamId, compFixtures, { model, standings: table && !isUnavailable(table) ? table.data : undefined, now: this.now() }));
+    }
+    difficulty.sort((a, b) => byKickoff(a.fixture, b.fixture));
+    return { data: { streaks, difficulty, ...resultsCoverage(fx.data, this.now()) }, source: fx.source };
   }
 
   /** Värmer sökindexet med lag från de populäraste ligorna. */

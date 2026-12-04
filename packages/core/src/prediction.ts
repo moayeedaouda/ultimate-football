@@ -155,25 +155,40 @@ export interface MatchPrediction {
   notes: string[];
 }
 
-export function predict(params: ModelParams, homeId: string, awayId: string, maxGoals = 10): MatchPrediction | null {
+/**
+ * Sannolikhet för varje resultat (x-y) upp till maxGoals, med Dixon–Coles-korrektion.
+ * Används både av `predict` och av säsongssimuleringen så att de bygger på samma fördelning.
+ */
+export function scoreMatrix(params: ModelParams, homeId: string, awayId: string, maxGoals = 10): { lh: number; la: number; cells: Array<{ home: number; away: number; p: number }> } | null {
   const ah = params.attack[homeId], dh = params.defence[homeId];
   const aa = params.attack[awayId], da = params.defence[awayId];
   if (ah === undefined || aa === undefined || dh === undefined || da === undefined) return null;
   const lh = params.baseRate * params.homeAdv * ah * da;
   const la = params.baseRate * aa * dh;
-  let pH = 0, pD = 0, pA = 0, over = 0, btts = 0, total = 0;
-  const scores: Array<{ home: number; away: number; p: number }> = [];
+  const cells: Array<{ home: number; away: number; p: number }> = [];
+  let total = 0;
   for (let x = 0; x <= maxGoals; x++) {
     for (let y = 0; y <= maxGoals; y++) {
       const p = poisson(x, lh) * poisson(y, la) * dcTau(x, y, lh, la, params.rho);
       total += p;
-      if (x > y) pH += p; else if (x === y) pD += p; else pA += p;
-      if (x + y > 2) over += p;
-      if (x > 0 && y > 0) btts += p;
-      scores.push({ home: x, away: y, p });
+      cells.push({ home: x, away: y, p });
     }
   }
-  const n = (v: number) => v / total;
+  for (const c of cells) c.p /= total;
+  return { lh, la, cells };
+}
+
+export function predict(params: ModelParams, homeId: string, awayId: string, maxGoals = 10): MatchPrediction | null {
+  const m = scoreMatrix(params, homeId, awayId, maxGoals);
+  if (!m) return null;
+  const { lh, la } = m;
+  let pH = 0, pD = 0, pA = 0, over = 0, btts = 0;
+  const scores = m.cells.map((c) => ({ ...c }));
+  for (const { home: x, away: y, p } of scores) {
+    if (x > y) pH += p; else if (x === y) pD += p; else pA += p;
+    if (x + y > 2) over += p;
+    if (x > 0 && y > 0) btts += p;
+  }
   const minSample = Math.min(params.sampleSize[homeId] ?? 0, params.sampleSize[awayId] ?? 0);
   const confidence = minSample < 6 ? 'low' : minSample < 15 ? 'medium' : 'high';
   const notes = [
@@ -185,10 +200,10 @@ export function predict(params: ModelParams, homeId: string, awayId: string, max
     homeId,
     awayId,
     expectedGoals: { home: round2(lh), away: round2(la) },
-    probabilities: { home: n(pH), draw: n(pD), away: n(pA) },
-    over25: n(over),
-    btts: n(btts),
-    topScores: scores.sort((a, b) => b.p - a.p).slice(0, 5).map((s) => ({ ...s, p: n(s.p) })),
+    probabilities: { home: pH, draw: pD, away: pA },
+    over25: over,
+    btts,
+    topScores: scores.sort((a, b) => b.p - a.p).slice(0, 5),
     confidence,
     notes,
   };

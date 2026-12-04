@@ -20,3 +20,5 @@ export * from './providers/provider';
 export * from './providers/apiFootball';
 export * from './providers/footballData';
 export * from './providers/openFootball';
+export * from './insights';
+export * from './calendar';
