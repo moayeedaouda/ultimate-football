@@ -23,17 +23,21 @@ interface Indexed extends SearchDoc {
  * Diakritik-okänsligt: "malmo" hittar "Malmö FF", "atletico" hittar "Atlético".
  */
 export class SearchIndex {
-  private docs = new Map<string, Indexed>();
+  private index = new Map<string, Indexed>();
 
   add(docs: SearchDoc[]): void {
     for (const d of docs) {
       const terms = [d.title, ...(d.aliases ?? [])].map(fold);
-      this.docs.set(`${d.kind}:${d.id}`, { ...d, terms });
+      this.index.set(`${d.kind}:${d.id}`, { ...d, terms });
     }
   }
 
+  docs(kinds?: SearchKind[]): SearchDoc[] {
+    return [...this.index.values()].filter((d) => !kinds || kinds.includes(d.kind)).map(({ terms: _t, ...d }) => d);
+  }
+
   get size(): number {
-    return this.docs.size;
+    return this.index.size;
   }
 
   search(query: string, opts: { limit?: number; kinds?: SearchKind[] } = {}): SearchDoc[] {
@@ -41,7 +45,7 @@ export class SearchIndex {
     if (q.length < 2) return [];
     const words = q.split(/\s+/).filter(Boolean);
     const scored: Array<{ d: Indexed; s: number }> = [];
-    for (const d of this.docs.values()) {
+    for (const d of this.index.values()) {
       if (opts.kinds && !opts.kinds.includes(d.kind)) continue;
       let best = 0;
       for (const t of d.terms) {

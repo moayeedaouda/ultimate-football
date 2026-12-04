@@ -38,7 +38,8 @@ export function diffSnapshots(prev: MatchSnapshot | undefined, next: MatchSnapsh
   if (next.hasLineups && !prev?.hasLineups) {
     out.push({ ...base, playerIds: [], key: `${f.id}:lineups`, type: 'lineups', title: 'Startelvor klara', body: label });
   }
-  if (f.status === 'live-1h' && (ps === undefined || ps === 'scheduled')) {
+  // Endast vid observerad övergång schemalagd → live, så att en omstart mitt i en match inte ger falska avsparksnotiser.
+  if (LIVE_STATUSES.has(f.status) && ps === 'scheduled') {
     out.push({ ...base, playerIds: [], key: `${f.id}:kickoff`, type: 'kickoff', title: 'Avspark', body: label });
   }
   if (f.status === 'halftime' && ps !== 'halftime') {

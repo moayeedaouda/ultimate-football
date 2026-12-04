@@ -188,3 +188,10 @@ describe('DataHub', () => {
     expect(isUnavailable(await hub.matchDetail('zz:1'))).toBe(true);
   });
 });
+
+describe('notiser vid omstart', () => {
+  it('ger ingen avsparksnotis för en match som redan pågår när servern startar', () => {
+    const f: Fixture = { id: 'x', competition: { id: 'c', name: 'c' }, kickoff: '2026-01-01T15:00:00Z', timeKnown: true, status: 'live-2h', minute: 70, home: { id: 'a', name: 'A' }, away: { id: 'b', name: 'B' }, score: { home: 1, away: 0 } };
+    expect(diffSnapshots(undefined, { fixture: f })).toEqual([]);
+  });
+});
