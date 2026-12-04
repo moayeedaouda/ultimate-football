@@ -8,3 +8,4 @@ apps/mobile/dist/
 !.env.example
 *.log
 apps/web-demo/build/
+qr-webbdemo.png
