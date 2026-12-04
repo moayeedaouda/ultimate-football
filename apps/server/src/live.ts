@@ -1,5 +1,5 @@
 import {
-  type Alert, type DataHub, DedupStore, diffSnapshots, type Fixture, isUnavailable, LIVE_STATUSES, type MatchSnapshot, shouldNotify,
+  type Alert, type DataHub, DedupStore, diffSnapshots, type Fixture, FINISHED_STATUSES, isUnavailable, LIVE_STATUSES, type MatchSnapshot, rateMatch, ratingAlerts, shouldNotify,
 } from '@ufa/core';
 import type { ExpoPushSender } from './push.js';
 import type { DeviceStore } from './store.js';
@@ -77,20 +77,27 @@ export class LiveService {
         let snap: MatchSnapshot = { fixture: f };
         if (relevant) {
           const md = await this.hub.matchDetail(f.id);
-          if (!isUnavailable(md)) snap = { fixture: { ...f, ...md.data.fixture }, events: md.data.events, hasLineups: !!md.data.lineups?.length };
+          if (!isUnavailable(md)) {
+            snap = { fixture: { ...f, ...md.data.fixture }, events: md.data.events, hasLineups: !!md.data.lineups?.length };
+            // Efter slutsignal: betyg för följda spelare (endast om källan har spelarstatistik).
+            if (FINISHED_STATUSES.has(md.data.fixture.status) && md.data.players?.length && this.snapshots.has(f.id)) {
+              alerts.push(...ratingAlerts(md.data.fixture, rateMatch(md.data).players));
+            }
+          }
         }
         alerts.push(...diffSnapshots(this.snapshots.get(f.id), snap));
         if (liveIds.has(f.id) || snap.fixture.status === 'scheduled') this.snapshots.set(f.id, snap);
         else this.snapshots.delete(f.id);
       }
-      await this.dispatch(alerts);
+      await this.publish(alerts);
       return alerts;
     } finally {
       this.running = false;
     }
   }
 
-  private async dispatch(alerts: Alert[]) {
+  /** Skickar notiser till enheter som följer berörda entiteter – en gång per (enhet, nyckel). */
+  async publish(alerts: Alert[]) {
     if (!this.push || alerts.length === 0) return;
     const devices = await this.devices.all();
     const msgs = [];

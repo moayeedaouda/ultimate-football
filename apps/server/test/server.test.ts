@@ -8,6 +8,7 @@ import { NewsService, parseFeed } from '../src/news';
 import { ExpoPushSender } from '../src/push';
 import { MemoryDeviceStore } from '../src/store';
 import { VideoService } from '../src/video';
+import { TvService } from '../src/tv';
 
 const real = JSON.parse(readFileSync(new URL('../../../packages/core/test/fixtures/of-en1-2024-25.json', import.meta.url), 'utf8'));
 const ofFetch: FetchLike = async (url) => ({ ok: url.includes('2024-25/en.1'), status: url.includes('2024-25/en.1') ? 200 : 404, headers: { get: () => null }, json: async () => real, text: async () => '' });
@@ -15,7 +16,7 @@ const ofFetch: FetchLike = async (url) => ({ ok: url.includes('2024-25/en.1'), s
 function services(extra: Partial<Parameters<typeof createApp>[0]> = {}) {
   const hub = new DataHub([new OpenFootballProvider({ fetch: ofFetch, now: () => Date.parse('2025-06-01T00:00:00Z') })], () => Date.parse('2025-06-01T00:00:00Z'));
   const devices = new MemoryDeviceStore();
-  return { hub, devices, live: new LiveService(hub, devices, undefined, 60_000), news: new NewsService([]), video: new VideoService(undefined), ...extra };
+  return { hub, devices, live: new LiveService(hub, devices, undefined, 60_000), news: new NewsService([]), video: new VideoService(undefined), tv: new TvService(hub, { epgFeeds: [] }), ...extra };
 }
 
 describe('HTTP-API', () => {
@@ -150,7 +151,8 @@ describe('nyheter', () => {
     <item><title>Malmö FF värvar ny anfallare</title><link>https://ex.se/a1</link><description>&lt;p&gt;${'Text '.repeat(200)}&lt;/p&gt;</description><pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate><media:thumbnail url="https://ex.se/i.jpg"/></item>
     <item><title>Utan länk</title></item></channel></rss>`;
   it('parsar RSS, kortar utdrag och kategoriserar', () => {
-    const items = parseFeed(rss, { name: 'Ex', url: 'x', licensed: true, categories: ['swedish'] });
+    const items = parseFeed(rss, { name: 'Ex', url: 'x', licensed: true, categories: ['swedish'], allowImages: true });
+    expect(parseFeed(rss, { name: 'Ex', url: 'x', licensed: true })[0]!.image).toBeUndefined();
     expect(items).toHaveLength(1);
     expect(items[0]!.summary!.length).toBeLessThanOrEqual(281);
     expect(items[0]!.image).toBe('https://ex.se/i.jpg');

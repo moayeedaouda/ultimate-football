@@ -4,9 +4,13 @@ import { backtest, type BacktestResult, fitModel, type MatchPrediction, observat
 import { type FootballProvider, ProviderError } from './providers/provider';
 import { SearchIndex, type SearchDoc } from './search';
 import { headToHead, teamForm, type TeamForm } from './stats';
+import { type LinkedFixture, reconcileFixtures } from './linking';
 import type {
-  Capability, Fixture, MatchDetail, Player, Result, SeasonPlayerStats, Sourced, Standings, Team, Unavailable,
+  AvailabilityRecord, Capability, Fixture, MatchDetail, Player, PlayerProfile, Result, SeasonPlayerStats, Sourced, Standings, Team, Transfer, Unavailable,
 } from './types';
+import type { CatalogEntry } from './providers/provider';
+import { rateMatch, type MatchRatings } from './ratings';
+import { summarizeCompetition, type CompetitionSummary } from './analytics';
 import { isUnavailable, LIVE_STATUSES } from './types';
 
 const MIN = 60_000;
@@ -98,12 +102,29 @@ export class DataHub {
     );
   }
 
-  fixturesByDate(date: string): Promise<Result<Fixture[]>> {
+  /**
+   * Dagens matcher. Den primära källan används först; övriga källor kompletterar med matcher
+   * den saknar (bredare täckning) och jämförs för att upptäcka motstridiga uppgifter.
+   */
+  async fixturesByDate(date: string): Promise<Result<LinkedFixture[]>> {
     const today = new Date(this.now()).toISOString().slice(0, 10);
     const ttl = (p: FootballProvider) => (date === today ? (p.liveRefreshMs ?? 5 * MIN) * 2 : date < today ? 60 * MIN : 15 * MIN);
-    return this.firstOf('fixtures', this.with('fixtures', (p) => !!p.fixturesByDate), (p) => `date:${p.id}:${date}`, ttl, (p) =>
-      p.fixturesByDate!(date).then((fs) => fs.sort(byKickoff)),
-    );
+    const candidates = this.with('fixtures', (p) => !!p.fixturesByDate);
+    const primary = await this.firstOf('fixtures', candidates, (p) => `date:${p.id}:${date}`, ttl, (p) => p.fixturesByDate!(date).then((fs) => fs.sort(byKickoff)));
+    if (isUnavailable(primary)) return primary;
+    const others = candidates.filter((p) => p.id !== primary.source.provider);
+    if (!others.length) return primary;
+    const extra = await Promise.all(others.map(async (p) => {
+      try {
+        const t = ttl(p);
+        return { provider: p.id, fixtures: await this.cache.get(`date:${p.id}:${date}`, { ttlMs: t, staleTtlMs: t * 10 }, () => p.fixturesByDate!(date)) };
+      } catch {
+        return { provider: p.id, fixtures: [] as Fixture[] };
+      }
+    }));
+    const merged = reconcileFixtures([{ provider: primary.source.provider, fixtures: primary.data }, ...extra]).sort(byKickoff);
+    const added = merged.filter((f) => f.provider !== primary.source.provider).length;
+    return { data: merged, source: { ...primary.source, note: added ? `${primary.source.note ?? ''} ${added} matcher kompletterade från reservkälla (markerade).`.trim() : primary.source.note } };
   }
 
   competitionFixtures(competitionId: string, season?: string): Promise<Result<Fixture[]>> {
@@ -180,7 +201,7 @@ export class DataHub {
 
   previousSeason(competitionId: string): string {
     const s = this.season(competitionId);
-    const start = Number(s.slice(0, 4)) - 1;
+    const start = Number(s.slice(0, 4)) - (competitionById(competitionId)?.cycle?.every ?? 1);
     return s.length === 4 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
   }
 
@@ -230,6 +251,81 @@ export class DataHub {
     return this.wrap(provider, { fixture, prediction, validation, reason, form, h2h });
   }
 
+  // --- Utökade funktioner ---
+
+  availability(teamId: string, season?: string): Promise<Result<AvailabilityRecord[]>> {
+    const p = this.byPrefix(teamId);
+    const s = season ?? currentSeason({ seasonFormat: 'split' }, new Date(this.now()));
+    return this.firstOf('injuries', p?.availability && p.capabilities.has('injuries') ? [p] : [], () => `av:${teamId}:${s}`, () => 30 * MIN, (x) => x.availability!(teamId, s));
+  }
+
+  transfers(teamId: string): Promise<Result<Transfer[]>> {
+    const p = this.byPrefix(teamId);
+    return this.firstOf('transfers', p?.transfers ? [p] : [], () => `tr:${teamId}`, () => 6 * 60 * MIN, (x) => x.transfers!(teamId));
+  }
+
+  /** Komplett spelarprofil: grunddata + säsonger + karriär/övergångar/skadehistorik där källan har det. */
+  async playerProfile(playerId: string, season?: string): Promise<Result<PlayerProfile>> {
+    const base = await this.player(playerId, season);
+    if (isUnavailable(base)) return base;
+    const p = this.byPrefix(playerId);
+    let extras: Omit<PlayerProfile, 'player' | 'seasons'> = { missing: ['careers', 'transfers'] };
+    if (p?.playerExtras) {
+      extras = await this.cache.get(`px:${playerId}`, { ttlMs: 12 * 60 * MIN, staleTtlMs: 48 * 60 * MIN }, () => p.playerExtras!(playerId)).catch(() => extras);
+    }
+    const national = base.data.seasons.filter((s) => /world|euro|nations|friendl|qualif|vm|em/i.test(s.competitionId ?? '') || ['world-cup', 'euro', 'nations-league', 'friendlies', 'wc-qual-europe'].includes(s.competitionId ?? ''));
+    return { data: { ...base.data, ...extras, nationalTeam: national.length ? national : undefined }, source: base.source };
+  }
+
+  squadPlayers(teamId: string, season?: string): Promise<Result<Player[]>> {
+    const p = this.byPrefix(teamId);
+    const s = season ?? currentSeason({ seasonFormat: 'split' }, new Date(this.now()));
+    return this.firstOf('birthdays', p?.squadPlayers ? [p] : [], () => `sq:${teamId}:${s}`, () => 24 * 60 * MIN, (x) => x.squadPlayers!(teamId, s));
+  }
+
+  /** Tävlingskatalog: kurerade tävlingar + leverantörens hela katalog med täckning. */
+  async catalog(): Promise<CatalogEntry[]> {
+    const fromProviders = await Promise.all(this.providers.filter((p) => p.catalog).map((p) =>
+      this.cache.get(`catalog:${p.id}`, { ttlMs: 24 * 60 * MIN, staleTtlMs: 7 * 24 * 60 * MIN }, () => p.catalog!()).catch(() => [] as CatalogEntry[])));
+    const byId = new Map<string, CatalogEntry>();
+    for (const list of fromProviders) for (const e of list) if (!byId.has(e.id)) byId.set(e.id, e);
+    for (const c of COMPETITIONS) {
+      if (byId.has(c.id)) continue;
+      const providers = this.providers.filter((p) => p.supportsCompetition(c.id));
+      const caps = new Set(providers.flatMap((p) => [...p.capabilities]));
+      const level: CatalogEntry['coverage']['level'] = !providers.length ? 'unknown' : caps.has('events') && caps.has('lineups') && caps.has('matchStats') ? 'full' : caps.has('events') || caps.has('live') ? 'partial' : 'basic';
+      byId.set(c.id, {
+        id: c.id, name: c.name, country: c.country, type: c.type, women: c.women, youth: c.youth, ageGroup: c.ageGroup, tier: c.tier,
+        currentSeason: this.season(c.id),
+        coverage: { level, capabilities: [...caps].filter((x) => ['fixtures', 'live', 'events', 'lineups', 'matchStats', 'standings', 'players', 'injuries', 'topScorers'].includes(x)), provider: providers[0]?.id },
+      });
+    }
+    return [...byId.values()];
+  }
+
+  /** Betyg för en match: endast om källan levererar spelarstatistik. */
+  async matchRatings(fixtureId: string): Promise<Result<MatchRatings>> {
+    const md = await this.matchDetail(fixtureId);
+    if (isUnavailable(md)) return md;
+    if (!md.data.players?.length) {
+      return this.unavailable('ratings', 'not-provided', 'Spelarbetyg kräver spelarstatistik per match, som den anslutna källan inte levererar för den här matchen.');
+    }
+    return { data: rateMatch(md.data), source: md.source };
+  }
+
+  async competitionSummary(competitionId: string, season?: string): Promise<Result<CompetitionSummary>> {
+    const s = season ?? this.season(competitionId);
+    const fx = await this.competitionFixtures(competitionId, s);
+    if (isUnavailable(fx)) return fx;
+    return { data: summarizeCompetition(competitionId, fx.data, s), source: fx.source };
+  }
+
+  /** Matchdetaljer för flera matcher (för Form Index/lagjämförelse), begränsat antal anrop. */
+  async details(fixtureIds: string[], max = 10): Promise<MatchDetail[]> {
+    const out = await Promise.all(fixtureIds.slice(0, max).map((id) => this.matchDetail(id)));
+    return out.filter((r): r is Sourced<MatchDetail> => !isUnavailable(r)).map((r) => r.data);
+  }
+
   private indexTeams(st: Standings, competitionId: string) {
     const comp = competitionById(competitionId);
     this.search.add(st.rows.map((r) => ({ id: r.team.id, kind: 'team' as const, title: r.team.name, subtitle: comp?.name, image: r.team.logo, aliases: r.team.shortName ? [r.team.shortName] : [], weight: comp ? comp.popularity / 2 : 0 })));
@@ -263,6 +359,11 @@ export function capabilityMessage(c: Capability): string {
     xg: 'xG levereras inte av den anslutna källan för den här tävlingen.',
     players: 'Spelardata kräver en licensierad källa (t.ex. API-Football).',
     injuries: 'Skadeinformation visas endast från verifierad leverantörsdata och ingår inte i den anslutna källan.',
+    transfers: 'Övergångsdata kräver en licensierad källa (t.ex. API-Football).',
+    birthdays: 'Födelsedatum kräver spelardata från en licensierad källa (t.ex. API-Football).',
+    careers: 'Karriärhistorik kräver en licensierad källa (t.ex. API-Football).',
+    ratings: 'Spelarbetyg kräver spelarstatistik per match från en licensierad källa.',
+    tv: 'Ingen verifierad TV-tablå är ansluten. Sändningar visas bara från officiella tablåer eller rättighetsinnehavare.',
     topScorers: 'Skytteliga ingår inte i den anslutna källan för den här tävlingen.',
     topAssists: 'Assistliga ingår inte i den anslutna källan.',
     news: 'Inga nyhetskällor är konfigurerade.',

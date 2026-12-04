@@ -10,6 +10,9 @@ import type { LiveService } from './live.js';
 import type { NewsService } from './news.js';
 import type { DeviceStore } from './store.js';
 import type { VideoService } from './video.js';
+import { registerFeatureRoutes } from './features.js';
+import type { TvService } from './tv.js';
+import type Anthropic from '@anthropic-ai/sdk';
 
 export interface Services {
   hub: DataHub;
@@ -19,6 +22,9 @@ export interface Services {
   devices: DeviceStore;
   analyst?: FootballAnalyst;
   allowedOrigins?: string[];
+  tv: TvService;
+  /** Klient för mindre AI-uppgifter (nyhetssammanfattning, elvaanalys). */
+  ai?: Pick<Anthropic, 'beta'>;
 }
 
 /** Svarar med data + källa, eller 200 med `unavailable` så att appen kan förklara varför. */
@@ -39,12 +45,19 @@ export function createApp(s: Services) {
 
   app.get('/health', (c) => c.json({ ok: true }));
 
+  // Registreras före /teams/:id m.fl. så att t.ex. /teams/search inte tolkas som ett lag-id.
+  registerFeatureRoutes(app, { hub: s.hub, news: s.news, tv: s.tv, ai: s.ai });
+
   app.get('/sources', (c) =>
     c.json({
       football: s.hub.status(),
       ai: !!s.analyst,
       news: s.news.configured,
+      newsSources: s.news.sources(),
       video: s.video.configured,
+      tv: s.tv.configured,
+      tvSources: s.tv.sources(),
+      demo: s.hub.providers.some((p) => p.id === 'demo'),
     }),
   );
 

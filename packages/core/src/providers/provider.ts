@@ -1,6 +1,13 @@
 import type {
-  Capability, Fixture, MatchDetail, Player, ProviderId, SeasonPlayerStats, Standings, Team,
+  AvailabilityRecord, Capability, Competition, CompetitionCoverage, Fixture, MatchDetail, Player, PlayerProfile, ProviderId,
+  SeasonPlayerStats, Standings, Team, TeamRef, Transfer,
 } from '../types';
+
+/** Post i leverantörens tävlingskatalog, med leverantörens egen täckningsinformation. */
+export interface CatalogEntry extends Competition {
+  coverage: CompetitionCoverage;
+  currentSeason?: string;
+}
 
 /**
  * Gränssnitt som varje fotbollsdataleverantör implementerar. Metoder som leverantören inte
@@ -37,6 +44,18 @@ export interface FootballProvider {
   topAssists?(competitionId: string, season: string): Promise<SeasonPlayerStats[]>;
   searchPlayers?(query: string): Promise<Player[]>;
   injuries?(teamId: string, season: string): Promise<Player[]>;
+  /** Frånvaro (skador/avstängningar/osäkra) med status och källa. */
+  availability?(teamId: string, season: string): Promise<AvailabilityRecord[]>;
+  /** Bekräftade övergångar för ett lag. */
+  transfers?(teamId: string): Promise<Transfer[]>;
+  /** Karriär, övergångar, skadehistorik och troféer för en spelare. */
+  playerExtras?(playerId: string): Promise<Omit<PlayerProfile, 'player' | 'seasons'>>;
+  /** Hela truppen med födelsedatum (för födelsedagskalendern). */
+  squadPlayers?(teamId: string, season: string): Promise<Player[]>;
+  /** Alla tävlingar leverantören har, med täckning. */
+  catalog?(): Promise<CatalogEntry[]>;
+  /** Sök lag (inklusive landslag). */
+  searchTeams?(query: string): Promise<Array<TeamRef & { national?: boolean; country?: string }>>;
 }
 
 export class ProviderError extends Error {

@@ -1,7 +1,9 @@
-import type { Fixture, MatchEvent } from './types';
+import type { AvailabilityRecord, BirthdayEntry, Broadcast, Fixture, MatchEvent, NewsCluster, Transfer } from './types';
+import type { PlayerRating } from './ratings';
 import { FINISHED_STATUSES, LIVE_STATUSES } from './types';
 
-export type AlertType = 'kickoff' | 'goal' | 'halftime' | 'fulltime' | 'red-card' | 'lineups' | 'penalty-missed' | 'var' | 'transfer' | 'player-performance';
+export type AlertType = 'kickoff' | 'goal' | 'halftime' | 'fulltime' | 'red-card' | 'lineups' | 'penalty-missed' | 'var' | 'transfer' | 'player-performance'
+  | 'injury' | 'return' | 'news' | 'tv' | 'birthday' | 'next-match';
 
 export interface Alert {
   /** Deterministisk nyckel – samma händelse ger alltid samma nyckel (för dedup). */
@@ -91,7 +93,88 @@ export interface NotificationPrefs {
 export const DEFAULT_ALERT_TYPES: Record<AlertType, boolean> = {
   kickoff: true, goal: true, halftime: false, fulltime: true, 'red-card': true, lineups: true,
   'penalty-missed': false, var: false, transfer: true, 'player-performance': false,
+  injury: true, return: true, news: false, tv: true, birthday: false, 'next-match': true,
 };
+
+export const ALERT_LABELS: Record<AlertType, string> = {
+  kickoff: 'Matchstart', goal: 'Mål', halftime: 'Halvtid', fulltime: 'Slutresultat', 'red-card': 'Rött kort', lineups: 'Startelva publicerad',
+  'penalty-missed': 'Missad straff', var: 'VAR', transfer: 'Övergång bekräftad', 'player-performance': 'Matchbetyg',
+  injury: 'Spelare skadad', return: 'Spelare tillbaka', news: 'Ny artikel', tv: 'Matchen visas på TV', birthday: 'Födelsedag', 'next-match': 'Nästa match',
+};
+
+// --- Notiser utanför själva matchen. Nycklarna är deterministiska så att dedup fungerar. ---
+
+export function availabilityAlerts(changes: Array<{ kind: 'new' | 'returned' | 'changed'; record: AvailabilityRecord }>): Alert[] {
+  return changes
+    .filter((c) => c.record.status !== 'reported') // Rapporterade (obekräftade) skador skickas inte som notis.
+    .map(({ kind, record: r }) => ({
+      key: `avail:${r.player.id}:${r.status}:${r.fixture?.id ?? r.since ?? ''}`,
+      type: kind === 'returned' ? 'return' as const : 'injury' as const,
+      teamIds: r.team ? [r.team.id] : [],
+      playerIds: [r.player.id],
+      title: kind === 'returned' ? `${r.player.name} är tillbaka` : r.status === 'suspended' ? `${r.player.name} avstängd` : r.status === 'doubtful' ? `${r.player.name} osäker` : `${r.player.name} saknas`,
+      body: `${r.reason ?? ''} · Källa: ${r.source.name}`.replace(/^ · /, ''),
+    }));
+}
+
+export function transferAlerts(transfers: Transfer[]): Alert[] {
+  return transfers.filter((t) => t.status === 'confirmed').map((t) => ({
+    key: `transfer:${t.id}`, type: 'transfer' as const,
+    teamIds: [t.from?.id, t.to?.id].filter((x): x is string => !!x), playerIds: [t.player.id],
+    title: `Klart: ${t.player.name} till ${t.to?.name ?? 'ny klubb'}`,
+    body: `${t.from ? `Från ${t.from.name}. ` : ''}${t.type ?? ''} · Källa: ${t.source.name}`,
+  }));
+}
+
+/** En notis per nyhetskluster (inte per artikel) – så att samma nyhet från flera källor inte ger dubbletter. */
+export function newsAlerts(clusters: NewsCluster[], teamIds: string[]): Alert[] {
+  return clusters.filter((c) => c.tags.some((t) => teamIds.includes(t))).map((c) => ({
+    key: `news:${c.id}`, type: 'news' as const, teamIds: c.tags, playerIds: c.tags,
+    title: `${c.status === 'rumour' ? 'Rykte: ' : ''}${c.headline}`,
+    body: `${c.sources.slice(0, 3).join(', ')}${c.status === 'rumour' ? ' · Ej bekräftat' : ''}`,
+  }));
+}
+
+export function tvAlerts(broadcasts: Broadcast[], fixtures: Fixture[]): Alert[] {
+  const out: Alert[] = [];
+  const seen = new Set<string>();
+  for (const b of broadcasts) {
+    if (b.status !== 'confirmed' || !b.fixtureId || seen.has(b.fixtureId)) continue;
+    const f = fixtures.find((x) => x.id === b.fixtureId);
+    if (!f) continue;
+    seen.add(b.fixtureId);
+    const others = broadcasts.filter((x) => x.fixtureId === b.fixtureId && x.status === 'confirmed').map((x) => x.channel.name);
+    out.push({
+      key: `tv:${f.id}`, type: 'tv', fixtureId: f.id, teamIds: [f.home.id, f.away.id], playerIds: [], competitionId: f.competition.id,
+      title: `${f.home.name} – ${f.away.name} på TV`, body: `${[...new Set(others)].join(', ')} · Källa: ${b.source.name}`,
+    });
+  }
+  return out;
+}
+
+export function birthdayAlerts(entries: BirthdayEntry[], day: string): Alert[] {
+  return entries.filter((e) => e.date === day).map((e) => ({
+    key: `bday:${e.player.id}:${e.date}`, type: 'birthday' as const, teamIds: e.team ? [e.team.id] : [], playerIds: [e.player.id],
+    title: `${e.player.name} fyller ${e.turns} idag`, body: e.team?.name ?? '',
+  }));
+}
+
+/** Påminnelse när ett följt lag spelar inom `withinH` timmar. */
+export function nextMatchAlerts(fixtures: Fixture[], now = Date.now(), withinH = 24): Alert[] {
+  return fixtures.filter((f) => f.status === 'scheduled' && f.timeKnown && Date.parse(f.kickoff) > now && Date.parse(f.kickoff) - now <= withinH * 3_600_000).map((f) => ({
+    key: `next:${f.id}`, type: 'next-match' as const, fixtureId: f.id, teamIds: [f.home.id, f.away.id], playerIds: [], competitionId: f.competition.id,
+    title: `Nästa match: ${f.home.name} – ${f.away.name}`,
+    body: `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(f.kickoff))} · ${f.competition.name}`,
+  }));
+}
+
+export function ratingAlerts(fixture: Fixture, ratings: PlayerRating[]): Alert[] {
+  return ratings.filter((r) => r.rating !== null).map((r) => ({
+    key: `rating:${fixture.id}:${r.playerId}`, type: 'player-performance' as const, fixtureId: fixture.id, teamIds: [], playerIds: [r.playerId],
+    title: `${r.name}: betyg ${r.rating!.toFixed(1)}`,
+    body: `${fixture.home.name} ${fixture.score.home}–${fixture.score.away} ${fixture.away.name}${r.factors[0] ? ` · ${r.factors[0].label}: ${r.factors[0].detail}` : ''}`,
+  }));
+}
 
 /** Avgör om en användare ska få en viss notis enligt sina inställningar. */
 export function shouldNotify(alert: Alert, prefs: NotificationPrefs, now = new Date()): boolean {

@@ -6,7 +6,7 @@
  * fyller ALDRIG i gissade värden. `Sourced<T>` bär med sig var datan kommer ifrån.
  */
 
-export type ProviderId = 'api-football' | 'football-data' | 'openfootball' | 'sportmonks' | 'rss' | 'scorebat';
+export type ProviderId = 'api-football' | 'football-data' | 'openfootball' | 'sportmonks' | 'rss' | 'scorebat' | 'xmltv' | 'editorial' | 'demo';
 
 /** Vad en datakälla kan leverera. Används för att välja källa och för att visa "ingår ej". */
 export type Capability =
@@ -26,7 +26,12 @@ export type Capability =
   | 'injuries'
   | 'headToHead'
   | 'news'
-  | 'video';
+  | 'video'
+  | 'tv'
+  | 'transfers'
+  | 'birthdays'
+  | 'ratings'
+  | 'careers';
 
 export interface SourceInfo {
   provider: ProviderId;
@@ -75,6 +80,10 @@ export interface Competition {
   season?: string;
   women?: boolean;
   youth?: boolean;
+  /** Seriensystemets nivå (1 = högsta). Endast för ligor där nivån är känd. */
+  tier?: number;
+  /** Åldersklass för ungdomstävlingar, t.ex. 'U21'. */
+  ageGroup?: string;
 }
 
 export interface TeamRef {
@@ -86,6 +95,8 @@ export interface TeamRef {
 
 export interface Team extends TeamRef {
   country?: string;
+  /** Landslag (inte klubblag). */
+  national?: boolean;
   founded?: number;
   venue?: { name: string; city?: string; capacity?: number };
   coach?: PersonRef;
@@ -114,6 +125,9 @@ export interface Player extends PersonRef {
   contractUntil?: string;
   /** Endast verifierade uppgifter från leverantör. */
   injury?: { type: string; reason?: string; since?: string; source: ProviderId };
+  birthPlace?: string;
+  /** Marknadsvärde – endast med licensierad källa och datum. */
+  marketValue?: { amount: number; currency: string; asOf: string; source: string };
 }
 
 export type MatchStatus =
@@ -257,6 +271,8 @@ export interface MatchDetail {
   players?: PlayerMatchStats[];
   /** Kapabiliteter som INTE levererades för den här matchen, så UI kan visa varför. */
   missing: Capability[];
+  /** Anmärkningar om datans omfattning, t.ex. "endast mål". */
+  notes?: string[];
 }
 
 export type Zone = 'champions' | 'promotion' | 'promotion-playoff' | 'europe' | 'europe-qualifier' | 'relegation-playoff' | 'relegation' | 'playoff';
@@ -325,6 +341,32 @@ export interface NewsItem {
   categories: NewsCategory[];
   /** Entiteter som nämns (lag/ligor/spelare) för personligt flöde. */
   tags: string[];
+  /** Typ av källa: officiell (klubb/liga/förbund) eller redaktionell media. */
+  sourceKind?: NewsSourceKind;
+  /** Senast uppdaterad enligt källan (om den anges). */
+  updatedAt?: string;
+  /** Automatisk bedömning av hur säker uppgiften är, med motivering. */
+  status?: NewsStatus;
+  statusReason?: string;
+  language?: string;
+}
+
+export type NewsSourceKind = 'official' | 'media' | 'agency';
+/** confirmed = bekräftad (officiell källa/officiellt besked), report = uppgift i media, rumour = rykte/spekulation. */
+export type NewsStatus = 'confirmed' | 'report' | 'rumour';
+
+/** Flera artiklar om samma händelse, från en eller flera källor. */
+export interface NewsCluster {
+  id: string;
+  headline: string;
+  items: NewsItem[];
+  sources: string[];
+  firstSeen: string;
+  updatedAt: string;
+  status: NewsStatus;
+  tags: string[];
+  categories: NewsCategory[];
+  image?: string;
 }
 
 export type NewsCategory =
@@ -348,4 +390,133 @@ export interface VideoItem {
   fixtureId?: string;
   teamIds: string[];
   publishedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// TV och streaming
+// ---------------------------------------------------------------------------
+
+export interface TvChannel {
+  id: string;
+  name: string;
+  kind: 'tv' | 'streaming';
+  /** Endast om operatören har verifierat det; annars 'unknown'. */
+  access: 'free' | 'subscription' | 'unknown';
+  url?: string;
+  logo?: string;
+}
+
+export interface BroadcastSource {
+  name: string;
+  kind: 'epg' | 'rights-holder' | 'editorial' | 'provider' | 'demo';
+  url?: string;
+  fetchedAt: string;
+}
+
+/** En sändning av en match. Visas aldrig utan källa. */
+export interface Broadcast {
+  id: string;
+  fixtureId?: string;
+  /** Matchens lag och avspark som källan angav (för matchning och visning). */
+  match: { home: string; away: string; kickoff?: string; competition?: string };
+  channel: TvChannel;
+  /** När sändningen (programmet) börjar enligt tablån. */
+  broadcastStart?: string;
+  broadcastEnd?: string;
+  /** Endast om ett separat studioprogram finns i tablån. */
+  studioStart?: string;
+  kickoff?: string;
+  commentators?: string[];
+  presenters?: string[];
+  experts?: string[];
+  /** Direktlänk till kanalens/tjänstens sida för matchen, endast om källan anger den. */
+  url?: string;
+  status: 'confirmed' | 'unconfirmed';
+  source: BroadcastSource;
+  title?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Skador, avstängningar och tillgänglighet
+// ---------------------------------------------------------------------------
+
+export type AvailabilityStatus =
+  | 'injured' // Bekräftad skada/frånvaro (officiell källa eller leverantörens frånvarolista)
+  | 'reported' // Rapporterad skada (media) – ej bekräftad
+  | 'doubtful' // Osäker inför nästa match
+  | 'suspended' // Avstängd
+  | 'back-training' // Tillbaka i träning (kräver källa)
+  | 'back-squad'; // Tillbaka i matchtruppen (härlett ur publicerad trupp/startelva)
+
+export interface AvailabilityRecord {
+  id: string;
+  player: PersonRef;
+  team?: TeamRef;
+  status: AvailabilityStatus;
+  /** Skadetyp endast om källan anger den. */
+  type?: string;
+  reason?: string;
+  since?: string;
+  /** Förväntad återkomst endast från trovärdig källa. */
+  expectedReturn?: string;
+  /** Match som frånvaron gäller, om känt. */
+  fixture?: { id: string; kickoff: string; opponent?: string };
+  updatedAt: string;
+  source: { name: string; kind: 'provider' | 'official' | 'media' | 'derived' | 'demo'; url?: string };
+}
+
+// ---------------------------------------------------------------------------
+// Övergångar
+// ---------------------------------------------------------------------------
+
+export interface Transfer {
+  id: string;
+  player: PersonRef;
+  from?: TeamRef;
+  to?: TeamRef;
+  date?: string;
+  /** Avgift/typ så som källan anger den, t.ex. "Loan", "Free", "€ 20M". */
+  type?: string;
+  /** confirmed = genomförd enligt datakälla/officiellt besked, rumour = rykte (från nyheter). */
+  status: 'confirmed' | 'rumour';
+  source: { name: string; kind: 'provider' | 'official' | 'media' | 'demo'; url?: string; fetchedAt: string };
+}
+
+export interface CareerEntry {
+  team: TeamRef;
+  from?: string;
+  to?: string;
+  type?: string;
+}
+
+export interface PlayerProfile {
+  player: Player;
+  seasons: SeasonPlayerStats[];
+  career?: CareerEntry[];
+  transfers?: Transfer[];
+  sidelined?: Array<{ type: string; start?: string; end?: string }>;
+  trophies?: Array<{ league: string; country?: string; season: string; place: string }>;
+  nationalTeam?: SeasonPlayerStats[];
+  /** Kapabiliteter som inte levererades för profilen. */
+  missing: Capability[];
+}
+
+export interface BirthdayEntry {
+  player: PersonRef & { nationality?: string; position?: Position };
+  team?: TeamRef;
+  birthDate: string;
+  /** Datum (YYYY-MM-DD) då födelsedagen infaller i perioden. */
+  date: string;
+  turns: number;
+}
+
+// ---------------------------------------------------------------------------
+// Katalog
+// ---------------------------------------------------------------------------
+
+/** Täckningsnivå per tävling, från leverantörens egen täckningsinformation när den finns. */
+export interface CompetitionCoverage {
+  level: 'full' | 'partial' | 'basic' | 'unknown';
+  capabilities: Capability[];
+  provider?: ProviderId;
 }

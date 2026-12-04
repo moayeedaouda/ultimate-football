@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { type DataHub } from '@ufa/core';
-import { ANALYST_TOOLS, runTool } from './tools.js';
+import { ANALYST_TOOLS, runTool, type ToolContext } from './tools.js';
 
 /**
  * AI-fotbollsanalytikern. Claude får ENDAST svara på faktafrågor utifrån data som hämtas via
@@ -15,10 +15,12 @@ export const ANALYST_MODEL = 'test-model';
 
 export interface AnalystAnswer {
   summary: string;
-  facts: Array<{ text: string; source: string }>;
+  facts: Array<{ text: string; source: string; asOf?: string }>;
   statistical: Array<{ text: string; basis: string }>;
   tactical: Array<{ text: string; basis: string }>;
   predictions: Array<{ text: string; uncertainty: string }>;
+  /** Spekulation/rykten – alltid märkt, aldrig fakta. */
+  speculation: Array<{ text: string; basis: string }>;
   dataGaps: string[];
   /** Verktygsanrop som gjordes (för transparens i UI). */
   toolsUsed: string[];
@@ -36,14 +38,18 @@ export interface AskInput {
 const ANSWER_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['summary', 'facts', 'statistical', 'tactical', 'predictions', 'dataGaps'],
+  required: ['summary', 'facts', 'statistical', 'tactical', 'predictions', 'speculation', 'dataGaps'],
   properties: {
     summary: { type: 'string', description: 'Kort svar på frågan (2–4 meningar).' },
     facts: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['text', 'source'],
-        properties: { text: { type: 'string' }, source: { type: 'string', description: 'Namnet på verktyget som datan kom från, t.ex. get_match_detail.' } },
+        type: 'object', additionalProperties: false, required: ['text', 'source', 'asOf'],
+        properties: {
+          text: { type: 'string' },
+          source: { type: 'string', description: 'Verktyget som datan kom från, t.ex. get_match_detail, följt av datakällan, t.ex. "get_match_detail (api-football)".' },
+          asOf: { type: 'string', description: 'Tidpunkt då datan hämtades (fetchedAt) eller uppdaterades, om verktyget anger den; annars tom sträng.' },
+        },
       },
     },
     statistical: {
@@ -57,6 +63,10 @@ const ANSWER_SCHEMA = {
     predictions: {
       type: 'array',
       items: { type: 'object', additionalProperties: false, required: ['text', 'uncertainty'], properties: { text: { type: 'string' }, uncertainty: { type: 'string' } } },
+    },
+    speculation: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: false, required: ['text', 'basis'], properties: { text: { type: 'string' }, basis: { type: 'string', description: 'Vad spekulationen bygger på, t.ex. "rykte i <källa>".' } } },
     },
     dataGaps: { type: 'array', items: { type: 'string' } },
   },
@@ -73,13 +83,17 @@ Grundregler (får aldrig brytas):
    - tactical: tolkningar av spelstil/taktik. Markera att de är tolkningar och vilket underlag de vilar på (formation, bollinnehav, skottfördelning osv.). Allmän fotbollskunskap får användas här, men aldrig som fakta om den aktuella matchen.
    - predictions: framtidsbedömningar. Använd get_prediction; visa endast sannolikheter som verktyget returnerar (om modellen inte är validerad finns inga sannolikheter – säg det). Beskriv alltid osäkerheten. Presentera aldrig något som garanterat.
 4. Hämta data först. Om användaren nämner ett lag/en spelare utan id, använd search_entities för att hitta id.
-5. Datakällans namn och om datan är live eller i efterhand framgår av verktygssvaren – nämn det om det påverkar svaret (t.ex. att källan inte är live).
+5. Ange källa och tidpunkt: för varje faktum, skriv verktyget och datakällan i source och hämtningstiden (fetchedAt) i asOf. Nämn om källan inte är live.
+8. Rykten och obekräftade uppgifter (nyheter med status rumour/report, skador med status reported) får ALDRIG läggas under facts – de hör hemma under speculation, märkta med källa. Ett rykte blir aldrig ett faktum.
+9. TV-sändningar, kommentatorer och programtider får endast komma från get_tv_guide/where_to_watch. Saknas uppgift: säg "sändning ej bekräftad".
+10. Betyg kommer från get_match_ratings och ska förklaras med faktorerna bakom; hitta inte på betyg.
+11. Data märkt TESTDATA (källa "demo") är påhittad – säg det tydligt om den används.
 6. Svara på samma språk som frågan (svenska som standard). Var konkret, kortfattad och pedagogisk.
 7. Ge inga spel- eller betting-råd.`;
 
 export class FootballAnalyst {
   constructor(
-    private hub: DataHub,
+    private hubOrCtx: DataHub | ToolContext,
     private client: Pick<Anthropic, 'beta'> = new Anthropic(),
     private opts: { maxToolRounds?: number; now?: () => Date } = {},
   ) {}
@@ -126,7 +140,7 @@ export class FootballAnalyst {
           uses.map(async (u): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
             toolsUsed.push(u.name);
             try {
-              const out = await runTool(this.hub, u.name, u.input as Record<string, unknown>);
+              const out = await runTool(this.hubOrCtx, u.name, u.input as Record<string, unknown>);
               return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out) };
             } catch (e) {
               return { type: 'tool_result', tool_use_id: u.id, content: `Fel: ${(e as Error).message}`, is_error: true };
@@ -146,7 +160,7 @@ export class FootballAnalyst {
       } catch {
         throw new AnalystError('AI-svaret kunde inte tolkas.', 'bad-output');
       }
-      return { ...groundFacts(parsed, toolsUsed), toolsUsed: [...new Set(toolsUsed)], model: response.model };
+      return { ...groundFacts({ ...parsed, speculation: parsed.speculation ?? [] }, toolsUsed), toolsUsed: [...new Set(toolsUsed)], model: response.model };
     }
     throw new AnalystError('För många dataanrop – försök med en mer specifik fråga.', 'too-many-rounds');
   }

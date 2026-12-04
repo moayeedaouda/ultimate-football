@@ -1,5 +1,17 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { comparePlayers, type DataHub, isUnavailable, type Result, teamForm } from '@ufa/core';
+import {
+  compareCompetitions, comparePlayers, COMPETITIONS, type DataHub, isUnavailable, type Result, teamForm, teamFormIndex, teamSplits,
+  transferRadar, upcomingBirthdays, type Player,
+} from '@ufa/core';
+import type { NewsService } from '../news.js';
+import type { TvService } from '../tv.js';
+
+/** Allt verktygen kan läsa från. TV och nyheter är valfria (kräver konfiguration). */
+export interface ToolContext {
+  hub: DataHub;
+  tv?: TvService;
+  news?: NewsService;
+}
 
 /**
  * Verktyg som AI-analytikern får använda. Alla läser från DataHub (samma data som appen
@@ -21,6 +33,15 @@ export const ANALYST_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   { name: 'get_player', description: 'Spelarprofil och säsongsstatistik per tävling.', strict: true, input_schema: obj({ player_id: str('Spelar-id') }, ['player_id']) },
   { name: 'compare_players', description: 'Rättvis jämförelse av två spelare per 90 minuter, med varningar för position, speltid och tävlingsnivå.', strict: true, input_schema: obj({ player_a: str('Spelar-id A'), player_b: str('Spelar-id B') }, ['player_a', 'player_b']) },
   { name: 'get_top_scorers', description: 'Skytteliga och assistliga för en tävling.', strict: true, input_schema: obj({ competition_id: str('Tävlings-id') }, ['competition_id']) },
+  { name: 'get_tv_guide', description: 'Verifierade svenska TV- och streamingsändningar ett datum (YYYY-MM-DD): kanal, sändningsstart, studiostart och kommentatorer om tablån anger dem. Matcher utan verifierad uppgift har status unknown.', strict: true, input_schema: obj({ date: str('YYYY-MM-DD') }, ['date']) },
+  { name: 'where_to_watch', description: 'Var sänds en match i Sverige? Sök på lag eller "Lag A - Lag B" (kommande 7 dagar).', strict: true, input_schema: obj({ query: str('Lagnamn eller match') }, ['query']) },
+  { name: 'get_injuries', description: 'Skador, avstängningar och osäkra spelare för ett lag, med status (bekräftad/osäker/avstängd/tillbaka) och källa.', strict: true, input_schema: obj({ team_id: str('Lag-id') }, ['team_id']) },
+  { name: 'get_transfers', description: 'Bekräftade övergångar för ett lag samt nyheter uppdelade i officiellt/uppgift/rykte.', strict: true, input_schema: obj({ team_id: str('Lag-id') }, ['team_id']) },
+  { name: 'get_birthdays', description: 'Spelare i angivna lag som fyller år kommande dagar (kräver spelardata med födelsedatum).', strict: true, input_schema: obj({ team_ids: { type: 'array', items: { type: 'string' }, description: 'Lag-id:n' }, days: { type: 'integer', description: 'Antal dagar framåt (1–14)' } }, ['team_ids', 'days']) },
+  { name: 'get_match_ratings', description: 'Appens transparenta spelarbetyg, lagbetyg och matchbetyg för en spelad match, med faktorerna bakom varje betyg.', strict: true, input_schema: obj({ fixture_id: str('Match-id') }, ['fixture_id']) },
+  { name: 'compare_competitions', description: 'Jämför ligor (eller säsonger): mål per match, hemmasegrar, oavgjort, båda lagen gör mål, över 2,5 mål, mål per halvlek.', strict: true, input_schema: obj({ competition_ids: { type: 'array', items: { type: 'string' }, description: 'Tävlings-id:n' }, season: { type: ['string', 'null'], description: 'Säsong, t.ex. "2025-26" eller null för aktuell' } }, ['competition_ids', 'season']) },
+  { name: 'get_team_stats', description: 'Lagets statistik: hemma/borta, senaste 5/10, halvlekar, Form Index (prestationsbaserat när matchstatistik finns) och snitt för skott/xG/bollinnehav i senaste matcherna om källan har dem.', strict: true, input_schema: obj({ team_id: str('Lag-id') }, ['team_id']) },
+  { name: 'get_news', description: 'Senaste nyheterna grupperade per händelse, med källor, tid och status (confirmed/report/rumour). Endast rubriker och korta utdrag.', strict: true, input_schema: obj({ entity_ids: { type: 'array', items: { type: 'string' }, description: 'Lag/spelar-id:n att filtrera på (tom = alla)' } }, ['entity_ids']) },
 ];
 
 function out<T>(r: Result<T>, shape?: (d: T) => unknown) {
@@ -28,7 +49,9 @@ function out<T>(r: Result<T>, shape?: (d: T) => unknown) {
   return { available: true, source: r.source.provider, live: r.source.live, fetchedAt: r.source.fetchedAt, note: r.source.note, data: shape ? shape(r.data) : r.data };
 }
 
-export async function runTool(hub: DataHub, name: string, input: Record<string, unknown>): Promise<unknown> {
+export async function runTool(ctxOrHub: ToolContext | DataHub, name: string, input: Record<string, unknown>): Promise<unknown> {
+  const ctx: ToolContext = 'hub' in ctxOrHub ? ctxOrHub : { hub: ctxOrHub };
+  const hub = ctx.hub;
   const s = (k: string) => {
     const v = input[k];
     if (typeof v !== 'string' || !v) throw new Error(`Parametern ${k} saknas`);
@@ -82,6 +105,59 @@ export async function runTool(hub: DataHub, name: string, input: Record<string, 
       const id = s('competition_id');
       const [g, a] = await Promise.all([hub.topScorers(id), hub.topAssists(id)]);
       return { scorers: out(g, (l) => l.slice(0, 15)), assists: out(a, (l) => l.slice(0, 15)) };
+    }
+    case 'get_tv_guide': {
+      if (!ctx.tv?.configured) return { available: false, reason: 'Ingen verifierad TV-tablå är ansluten – svara att sändningsuppgift saknas, gissa aldrig kanal.' };
+      const g = await ctx.tv.guide(s('date'));
+      return { available: true, date: g.date, sources: g.sources, entries: g.entries.slice(0, 60).map((e) => ({ fixtureId: e.fixture.id, match: `${e.fixture.home.name} – ${e.fixture.away.name}`, competition: e.fixture.competition.name, kickoff: e.fixture.kickoff, status: e.status, broadcasts: e.broadcasts })) };
+    }
+    case 'where_to_watch': {
+      if (!ctx.tv?.configured) return { available: false, reason: 'Ingen verifierad TV-tablå är ansluten.' };
+      return { available: true, results: (await ctx.tv.whereToWatch(s('query'))).map((e) => ({ match: `${e.fixture.home.name} – ${e.fixture.away.name}`, kickoff: e.fixture.kickoff, status: e.status, broadcasts: e.broadcasts })) };
+    }
+    case 'get_injuries':
+      return out(await hub.availability(s('team_id')));
+    case 'get_transfers': {
+      const id = s('team_id');
+      const [t, news] = await Promise.all([hub.transfers(id), ctx.news?.configured ? ctx.news.all() : Promise.resolve([])]);
+      const radar = transferRadar(isUnavailable(t) ? [] : t.data, news, { teamIds: [id] });
+      return { confirmed: isUnavailable(t) ? { available: false, reason: t.message } : { available: true, source: t.source.provider, data: radar.confirmed.slice(0, 20) }, officialNews: radar.official.slice(0, 5), reports: radar.reports.slice(0, 5), rumours: radar.rumours.slice(0, 5), note: 'Rykten och uppgifter är inte bekräftade och får aldrig presenteras som fakta.' };
+    }
+    case 'get_birthdays': {
+      const ids = Array.isArray(input.team_ids) ? (input.team_ids as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 10) : [];
+      const days = Math.max(1, Math.min(14, Number(input.days) || 7));
+      const squads = await Promise.all(ids.map((id) => hub.squadPlayers(id)));
+      const ok = squads.filter((r) => !isUnavailable(r)) as Array<{ data: Player[]; source: { provider: string } }>;
+      if (!ok.length) return { available: false, reason: squads.find(isUnavailable)?.message ?? 'Inga lag angivna.' };
+      return { available: true, source: ok[0]!.source.provider, data: upcomingBirthdays(ok.flatMap((x) => x.data), new Date(), days) };
+    }
+    case 'get_match_ratings':
+      return out(await hub.matchRatings(s('fixture_id')), (r) => ({ ...r, players: r.players.filter((p) => p.rating !== null).sort((a, b) => b.rating! - a.rating!).slice(0, 22) }));
+    case 'compare_competitions': {
+      const ids = (Array.isArray(input.competition_ids) ? input.competition_ids as string[] : []).slice(0, 8);
+      const season = typeof input.season === 'string' ? input.season : undefined;
+      const sums = await Promise.all(ids.map(async (id) => ({ id, r: await hub.competitionSummary(id, season) })));
+      const ok = sums.flatMap((x) => (isUnavailable(x.r) ? [] : [{ id: x.id, data: x.r.data, source: x.r.source }]));
+      const missing = sums.flatMap((x) => (isUnavailable(x.r) ? [`${x.id}: ${x.r.message}`] : []));
+      return {
+        comparison: compareCompetitions(ok.map((x) => ({ label: COMPETITIONS.find((c) => c.id === x.id)?.name ?? x.id, summary: x.data }))),
+        sources: ok.map((x) => ({ id: x.id, source: x.source })),
+        missing,
+      };
+    }
+    case 'get_team_stats': {
+      const id = s('team_id');
+      const fx = await hub.teamFixtures(id);
+      if (isUnavailable(fx)) return out(fx);
+      const done = fx.data.filter((f) => f.score.home !== null && Date.parse(f.kickoff) < Date.now()).slice(-6);
+      const details = hub.providers.find((p) => id.startsWith(`${p.prefix}:`))?.capabilities.has('matchStats') ? await hub.details(done.map((f) => f.id), 6) : [];
+      return { available: true, source: fx.source.provider, fetchedAt: fx.source.fetchedAt, splits: teamSplits(id, fx.data), formIndex: teamFormIndex(id, fx.data, details) };
+    }
+    case 'get_news': {
+      if (!ctx.news?.configured) return { available: false, reason: 'Inga licensierade nyhetskällor är konfigurerade.' };
+      const ids = Array.isArray(input.entity_ids) ? (input.entity_ids as string[]) : [];
+      const cl = await ctx.news.clusters(ids.length ? { tags: ids } : {});
+      return { available: true, clusters: cl.slice(0, 10).map((c) => ({ id: c.id, headline: c.headline, status: c.status, sources: c.sources, updatedAt: c.updatedAt, items: c.items.slice(0, 4).map((i) => ({ title: i.title, summary: i.summary, source: i.source, url: i.url, publishedAt: i.publishedAt, status: i.status })) })) };
     }
     default:
       throw new Error(`Okänt verktyg ${name}`);

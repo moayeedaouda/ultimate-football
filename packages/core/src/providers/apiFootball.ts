@@ -1,10 +1,11 @@
-import { competitionById, competitionByProviderId, COMPETITIONS } from '../competitions';
+import { classifyCompetitionName, competitionById, competitionByProviderId, COMPETITIONS, isDynamicCompetitionId } from '../competitions';
 import type {
+  AvailabilityRecord, CareerEntry, PlayerProfile, Transfer, TeamRef,
   Capability, Fixture, Lineup, LineupPlayer, MatchDetail, MatchEvent, MatchStats, MatchStatus, Player,
   PlayerMatchStats, Position, SeasonPlayerStats, Standings, StandingRow, Team, TeamMatchStatKey, TeamMatchStats,
 } from '../types';
 import { zoneFor } from '../competitions';
-import { type FetchLike, type FootballProvider, getJson, prefixed, ProviderError, unprefix } from './provider';
+import { type CatalogEntry, type FetchLike, type FootballProvider, getJson, prefixed, ProviderError, unprefix } from './provider';
 
 /**
  * API-Football v3 (api-sports.io / RapidAPI). Bred täckning inkl. Allsvenskan, Superettan,
@@ -94,7 +95,7 @@ export class ApiFootballProvider implements FootballProvider {
   readonly attribution = 'Data från API-Football (api-sports.io). Användning enligt leverantörens villkor.';
   readonly capabilities: ReadonlySet<Capability> = new Set<Capability>([
     'fixtures', 'live', 'events', 'lineups', 'matchStats', 'playerMatchStats', 'xg', 'standings', 'topScorers', 'topAssists',
-    'teams', 'squads', 'players', 'injuries', 'headToHead',
+    'teams', 'squads', 'players', 'injuries', 'headToHead', 'transfers', 'birthdays', 'careers', 'ratings',
   ]);
   private base: string;
   private headers: Record<string, string>;
@@ -112,6 +113,7 @@ export class ApiFootballProvider implements FootballProvider {
   }
 
   supportsCompetition(id: string): boolean {
+    if (isDynamicCompetitionId(id)) return true;
     const c = competitionById(id);
     return !!c && (!!c.ids['api-football'] || !!c.lookup);
   }
@@ -130,6 +132,7 @@ export class ApiFootballProvider implements FootballProvider {
   }
 
   private async leagueId(competitionId: string): Promise<string> {
+    if (isDynamicCompetitionId(competitionId)) return competitionId.slice('af:league-'.length);
     const c = competitionById(competitionId);
     if (!c) throw new ProviderError(this.id, `Okänd tävling ${competitionId}`, 404, 'not-found');
     const known = c.ids['api-football'] ?? this.leagueIdCache.get(competitionId);
@@ -404,4 +407,142 @@ export class ApiFootballProvider implements FootballProvider {
       injury: { type: r.player.type, reason: r.player.reason, since: r.fixture.date, source: 'api-football' },
     }));
   }
+
+  // --- Utökade funktioner: frånvaro, övergångar, karriär, födelsedagar, katalog ---
+
+  /**
+   * API-Football /injuries: "Missing Fixture" = spelaren saknas till matchen enligt leverantörens
+   * frånvarolista, "Questionable" = osäker. Avstängningar känns igen på orsaken.
+   */
+  async availability(teamId: string, season: string): Promise<AvailabilityRecord[]> {
+    const res = await this.call<{ player: { id: number; name: string; photo?: string; type: string; reason: string }; team: AfTeam; fixture: { id: number; date: string } }>('injuries', { team: unprefix(P, teamId), season: season.slice(0, 4) });
+    const now = Date.now();
+    // Senaste posten per spelare, men endast kommande eller nyss spelade matcher räknas som aktuell status.
+    const latest = new Map<number, (typeof res)[number]>();
+    for (const r of res) {
+      const prev = latest.get(r.player.id);
+      if (!prev || Date.parse(r.fixture.date) > Date.parse(prev.fixture.date)) latest.set(r.player.id, r);
+    }
+    return [...latest.values()]
+      .filter((r) => Date.parse(r.fixture.date) > now - 7 * 86_400_000)
+      .map((r) => ({
+        id: `af:inj:${r.player.id}:${r.fixture.id}`,
+        player: { id: prefixed(P, r.player.id), name: r.player.name, photo: r.player.photo },
+        team: { id: prefixed(P, r.team.id), name: r.team.name, logo: r.team.logo },
+        status: mapAvailability(r.player.type, r.player.reason),
+        type: /suspend|card/i.test(r.player.reason) ? undefined : r.player.reason,
+        reason: r.player.reason,
+        fixture: { id: prefixed(P, r.fixture.id), kickoff: new Date(r.fixture.date).toISOString() },
+        updatedAt: new Date(now).toISOString(),
+        source: { name: 'API-Football (frånvarolista)', kind: 'provider' as const },
+      }));
+  }
+
+  async transfers(teamId: string): Promise<Transfer[]> {
+    const res = await this.call<{ player: { id: number; name: string }; update: string; transfers: Array<{ date: string; type: string | null; teams: { in: AfTeam; out: AfTeam } }> }>('transfers', { team: unprefix(P, teamId) });
+    const fetchedAt = new Date().toISOString();
+    return res.flatMap((r) => r.transfers.map((t) => ({
+      id: `af:tr:${r.player.id}:${t.date}:${t.teams.out.id}:${t.teams.in.id}`,
+      player: { id: prefixed(P, r.player.id), name: r.player.name },
+      from: t.teams.out?.id ? { id: prefixed(P, t.teams.out.id), name: t.teams.out.name, logo: t.teams.out.logo } : undefined,
+      to: t.teams.in?.id ? { id: prefixed(P, t.teams.in.id), name: t.teams.in.name, logo: t.teams.in.logo } : undefined,
+      date: t.date, type: t.type ?? undefined, status: 'confirmed' as const,
+      source: { name: 'API-Football', kind: 'provider' as const, fetchedAt },
+    }))).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  }
+
+  async playerExtras(playerId: string): Promise<Omit<PlayerProfile, 'player' | 'seasons'>> {
+    const id = unprefix(P, playerId);
+    const [teams, transfers, sidelined, trophies] = await Promise.all([
+      this.call<{ team: AfTeam; seasons: number[] }>('players/teams', { player: id }).catch(() => null),
+      this.call<{ player: { id: number; name: string }; transfers: Array<{ date: string; type: string | null; teams: { in: AfTeam; out: AfTeam } }> }>('transfers', { player: id }).catch(() => null),
+      this.call<{ type: string; start: string | null; end: string | null }>('sidelined', { player: id }).catch(() => null),
+      this.call<{ league: string; country: string; season: string; place: string }>('trophies', { player: id }).catch(() => null),
+    ]);
+    const missing: Capability[] = [];
+    const career: CareerEntry[] | undefined = teams?.map((t) => ({
+      team: { id: prefixed(P, t.team.id), name: t.team.name, logo: t.team.logo },
+      from: t.seasons.length ? String(Math.min(...t.seasons)) : undefined,
+      to: t.seasons.length ? String(Math.max(...t.seasons)) : undefined,
+    }));
+    if (!career) missing.push('careers');
+    const fetchedAt = new Date().toISOString();
+    const tr: Transfer[] | undefined = transfers?.flatMap((r) => r.transfers.map((t) => ({
+      id: `af:tr:${r.player.id}:${t.date}:${t.teams.out.id}:${t.teams.in.id}`,
+      player: { id: playerId, name: r.player.name },
+      from: t.teams.out?.id ? { id: prefixed(P, t.teams.out.id), name: t.teams.out.name, logo: t.teams.out.logo } : undefined,
+      to: t.teams.in?.id ? { id: prefixed(P, t.teams.in.id), name: t.teams.in.name, logo: t.teams.in.logo } : undefined,
+      date: t.date, type: t.type ?? undefined, status: 'confirmed' as const,
+      source: { name: 'API-Football', kind: 'provider' as const, fetchedAt },
+    })));
+    if (!tr) missing.push('transfers');
+    if (!sidelined) missing.push('injuries');
+    return {
+      career, transfers: tr,
+      sidelined: sidelined?.map((x) => ({ type: x.type, start: x.start ?? undefined, end: x.end ?? undefined })),
+      trophies: trophies ?? undefined,
+      missing,
+    };
+  }
+
+  async squadPlayers(teamId: string, season: string): Promise<Player[]> {
+    const out: Player[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const body = (await getJson(this.id, this.fetchFn, `${this.base}/players?team=${unprefix(P, teamId)}&season=${season.slice(0, 4)}&page=${page}`, this.headers)) as { response?: AfPlayerSeason[]; paging?: { current: number; total: number } };
+      for (const p of body.response ?? []) out.push(this.mapPlayer(p, p.statistics.find((s) => String(s.team.id) === unprefix(P, teamId)) ?? p.statistics[0]));
+      if (!body.paging || body.paging.current >= body.paging.total) break;
+    }
+    return out;
+  }
+
+  async catalog(): Promise<CatalogEntry[]> {
+    const res = await this.call<{
+      league: { id: number; name: string; type: string; logo?: string };
+      country: { name: string; code: string | null; flag: string | null };
+      seasons: Array<{ year: number; current: boolean; coverage?: { fixtures?: { events?: boolean; lineups?: boolean; statistics_fixtures?: boolean; statistics_players?: boolean }; standings?: boolean; players?: boolean; top_scorers?: boolean; top_assists?: boolean; injuries?: boolean } }>;
+    }>('leagues', { current: 'true' });
+    return res.map((r) => {
+      const known = competitionByProviderId('api-football', String(r.league.id));
+      const season = r.seasons.find((x) => x.current) ?? r.seasons[r.seasons.length - 1];
+      const cov = season?.coverage;
+      const caps: Capability[] = ['fixtures'];
+      if (cov?.fixtures?.events) caps.push('events');
+      if (cov?.fixtures?.lineups) caps.push('lineups');
+      if (cov?.fixtures?.statistics_fixtures) caps.push('matchStats');
+      if (cov?.fixtures?.statistics_players) caps.push('playerMatchStats', 'ratings');
+      if (cov?.standings) caps.push('standings');
+      if (cov?.players) caps.push('players');
+      if (cov?.top_scorers) caps.push('topScorers');
+      if (cov?.top_assists) caps.push('topAssists');
+      if (cov?.injuries) caps.push('injuries');
+      const full = ['events', 'lineups', 'matchStats', 'playerMatchStats'].every((c) => caps.includes(c as Capability));
+      const cls = classifyCompetitionName(`${r.league.name} ${r.country.name}`);
+      return {
+        id: known?.id ?? prefixed(P, `league-${r.league.id}`),
+        name: known?.name ?? r.league.name,
+        country: { name: r.country.name, code: r.country.code ?? undefined, flag: r.country.flag ?? undefined },
+        type: r.country.name === 'World' ? 'international' : r.league.type === 'Cup' ? 'cup' : 'league',
+        logo: r.league.logo,
+        women: known?.women ?? cls.women,
+        youth: known?.youth ?? cls.youth,
+        ageGroup: known?.ageGroup ?? cls.ageGroup,
+        tier: known?.tier,
+        currentSeason: season ? String(season.year) : undefined,
+        coverage: { level: full ? 'full' : caps.includes('events') || caps.includes('standings') ? 'partial' : 'basic', capabilities: caps, provider: 'api-football' },
+      } satisfies CatalogEntry;
+    });
+  }
+
+  async searchTeams(query: string): Promise<Array<TeamRef & { national?: boolean; country?: string }>> {
+    if (query.trim().length < 3) return [];
+    const res = await this.call<{ team: AfTeam & { national?: boolean; country?: string } }>('teams', { search: query.trim() });
+    return res.map((r) => ({ id: prefixed(P, r.team.id), name: r.team.name, logo: r.team.logo, national: r.team.national, country: r.team.country }));
+  }
+}
+
+/** Översätter API-Footballs frånvarotyp till appens status. Osäker = "Questionable". */
+export function mapAvailability(type: string, reason: string): AvailabilityRecord['status'] {
+  if (/suspend|red card|yellow card|card/i.test(reason)) return 'suspended';
+  if (/questionable|doubt/i.test(type)) return 'doubtful';
+  return 'injured';
 }

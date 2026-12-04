@@ -8,6 +8,10 @@ import { NewsService } from './news.js';
 import { ExpoPushSender } from './push.js';
 import { MemoryDeviceStore, SupabaseDeviceStore } from './store.js';
 import { VideoService } from './video.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { demoBroadcasts, demoNews } from './demo.js';
+import { DigestService } from './digest.js';
+import { editorialFromFile, TvService } from './tv.js';
 
 const cfg = loadConfig();
 const providers = buildProviders(cfg);
@@ -17,16 +21,28 @@ const liveProvider = providers.find((p) => p.isLiveSource);
 const live = new LiveService(hub, devices, new ExpoPushSender(cfg.expoAccessToken), liveProvider?.liveRefreshMs ?? 60_000);
 // Entiteter (lag/ligor) för taggning av nyheter → personligt flöde per följt lag.
 const news = new NewsService(cfg.newsFeeds, fetch, () =>
-  hub.search.docs(['team', 'competition']).map((d) => ({ id: d.id, names: [d.title, ...(d.aliases ?? [])] })),
+  hub.search.docs(['team', 'competition', 'player']).map((d) => ({ id: d.id, names: [d.title, ...(d.aliases ?? [])] })),
+  cfg.demoData ? () => demoNews() : undefined,
 );
+const tv = new TvService(hub, {
+  epgFeeds: cfg.epgFeeds,
+  sportmonksToken: cfg.sportmonksToken,
+  sportmonksCountryId: cfg.sportmonksTvCountryId,
+  editorial: cfg.tvEditorialFile ? editorialFromFile(cfg.tvEditorialFile) : undefined,
+  extra: cfg.demoData ? [demoBroadcasts] : undefined,
+});
 const video = new VideoService(cfg.scorebatToken);
-const analyst = cfg.aiEnabled ? new FootballAnalyst(hub) : undefined;
+const ai = cfg.aiEnabled ? new Anthropic() : undefined;
+const analyst = ai ? new FootballAnalyst({ hub, tv, news }, ai) : undefined;
+const digest = new DigestService(hub, devices, live, news, tv);
+digest.start();
 
-const app = createApp({ hub, live, news, video, devices, analyst, allowedOrigins: cfg.allowedOrigins });
+const app = createApp({ hub, live, news, video, devices, analyst, tv, ai, allowedOrigins: cfg.allowedOrigins });
 
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {
   console.log(`Ultimate Football API på http://localhost:${info.port}`);
   console.log(`Datakällor: ${providers.map((p) => p.label).join(', ')}`);
-  console.log(`AI: ${analyst ? 'på' : 'av (ANTHROPIC_API_KEY saknas)'} | Nyheter: ${news.configured ? cfg.newsFeeds.length + ' flöden' : 'av'} | Video: ${video.configured ? 'på' : 'av'}`);
+  console.log(`AI: ${analyst ? 'på' : 'av (ANTHROPIC_API_KEY saknas)'} | Nyheter: ${news.configured ? cfg.newsFeeds.length + ' flöden' : 'av'} | TV: ${tv.configured ? 'på' : 'av'} | Video: ${video.configured ? 'på' : 'av'}`);
+  if (cfg.demoData) console.log('OBS: TESTDATA är påslaget (DEMO_DATA=1) – påhittade lag visas, tydligt märkta.');
   void hub.warmSearch().catch(() => undefined);
 });
