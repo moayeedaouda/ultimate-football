@@ -164,11 +164,23 @@ export class OpenFootballProvider implements FootballProvider {
   }
 
   private raw = new Map<string, OfMatch>();
+  /** Samma säsongsfil efterfrågas av flera vyer samtidigt: en hämtning åt gången, återanvänd i 5 min. */
+  private bodies = new Map<string, { at: number; body: Promise<unknown> }>();
+  private static readonly BODY_TTL_MS = 5 * 60_000;
+
+  private load(url: string): Promise<unknown> {
+    const hit = this.bodies.get(url);
+    if (hit && Date.now() - hit.at < OpenFootballProvider.BODY_TTL_MS) return hit.body;
+    const body = getJson(this.id, this.fetchFn, url, {});
+    this.bodies.set(url, { at: Date.now(), body });
+    body.catch(() => { if (this.bodies.get(url)?.body === body) this.bodies.delete(url); });
+    return body;
+  }
 
   async competitionFixtures(competitionId: string, season: string): Promise<Fixture[]> {
     const code = competitionById(competitionId)?.ids.openfootball;
     if (!code) throw new ProviderError(this.id, `${competitionId} finns inte i openfootball`, 404, 'not-found');
-    const body = (await getJson(this.id, this.fetchFn, openFootballUrl(code, season), {})) as { matches?: OfMatch[]; rounds?: Array<{ name: string; matches: OfMatch[] }> };
+    const body = (await this.load(openFootballUrl(code, season))) as { matches?: OfMatch[]; rounds?: Array<{ name: string; matches: OfMatch[] }> };
     const matches = Array.isArray(body.matches) ? body.matches : Array.isArray(body.rounds) ? body.rounds.flatMap((r) => r.matches.map((m) => ({ ...m, round: m.round ?? r.name }))) : null;
     if (!matches) throw new ProviderError(this.id, 'Oväntat format', undefined, 'bad-response');
     return matches.map((m) => {

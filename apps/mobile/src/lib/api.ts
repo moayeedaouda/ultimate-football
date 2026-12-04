@@ -8,8 +8,10 @@ import type {
 import { keepPreviousData, useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 
+/** Serverns adress, eller tom sträng i inbyggt läge (API:t körs i appen, se embedded.ts). */
 export const API_URL: string =
-  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'http://localhost:8787';
+  process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? '';
+export const EMBEDDED = API_URL === '';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -20,7 +22,10 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
+    const req = { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } };
+    res = EMBEDDED
+      ? await (require('./embedded') as typeof import('./embedded')).embeddedApp().request(path, req)
+      : await fetch(`${API_URL}${path}`, req);
   } catch {
     throw new ApiError('Kunde inte nå servern. Kontrollera anslutningen.', 0);
   }

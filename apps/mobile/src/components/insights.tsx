@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Polyline, Text as SvgText } from 'react-native-svg';
-import { api, calendarUrl, type VoteChoice, type VoteResult, useVotes } from '@/lib/api';
+import { api, calendarUrl, EMBEDDED, type VoteChoice, type VoteResult, useVotes } from '@/lib/api';
 import { useSpoiler } from '@/lib/spoiler';
 import { usePrefs } from '@/lib/store';
 import { font, radius, space, useTheme } from '@/lib/theme';
@@ -395,6 +395,8 @@ export function VoteCard({ fixtureId, homeName, awayName }: { fixtureId: string;
 // ---------------------------------------------------------------------------
 
 export function CalendarButton({ path, label = 'Lägg till i kalendern' }: { path: string; label?: string }) {
+  // Kalenderprenumeration kräver en server med en adress som kalenderappen kan hämta från.
+  if (EMBEDDED) return null;
   const open = () => {
     const url = calendarUrl(path, Platform.OS !== 'web');
     if (Platform.OS === 'web') window.open(url, '_blank');

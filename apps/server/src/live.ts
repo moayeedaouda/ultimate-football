@@ -14,7 +14,7 @@ type Listener = (fixtures: Fixture[], meta: { source: string; fetchedAt: string 
 export class LiveService {
   private snapshots = new Map<string, MatchSnapshot>();
   private listeners = new Set<Listener>();
-  private timer: NodeJS.Timeout | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
   private dedup = new DedupStore();
   private running = false;
 
