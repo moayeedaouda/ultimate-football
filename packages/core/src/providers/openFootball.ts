@@ -187,7 +187,19 @@ export class OpenFootballProvider implements FootballProvider {
   }
 
   async standings(competitionId: string, season: string): Promise<Standings> {
-    return computeStandings(competitionId, season, await this.competitionFixtures(competitionId, season));
+    const fixtures = await this.competitionFixtures(competitionId, season);
+    const def = competitionById(competitionId);
+    if (def?.type === 'league') return computeStandings(competitionId, season, fixtures);
+    // Turneringar: en tabell per grupp, bara gruppspelsmatcher. Utslagsmatcher räknas aldrig in.
+    const groups = new Map<string, Fixture[]>();
+    for (const f of fixtures) {
+      const g = /^(Grupp [A-Z0-9]+)/.exec(f.round ?? '')?.[1];
+      if (g) groups.set(g, [...(groups.get(g) ?? []), f]);
+    }
+    if (!groups.size) throw new ProviderError(this.id, 'Tävlingen spelas som utslagsturnering och har ingen tabell.', 404, 'not-found');
+    const rows = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([group, list]) =>
+      computeStandings(competitionId, season, list).rows.map((r) => ({ ...r, group, zone: undefined, zoneLabel: undefined })));
+    return { competitionId, season, rows };
   }
 
   async matchDetail(fixtureId: string): Promise<MatchDetail> {

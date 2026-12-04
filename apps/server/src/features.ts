@@ -308,7 +308,7 @@ export function registerFeatureRoutes(app: Hono, s: FeatureServices) {
       matches: a.n,
     }));
     const label = kind === 'week' ? 'Veckans elva' : kind === 'month' ? 'Månadens elva' : 'Säsongens elva';
-    const xi = bestXIFromRatings(candidates, c.req.query('formation') ?? '4-3-3', { name: `${label} – ${competitionById(id)?.name ?? id}`, kind, period: `${from}–${to}`, source: isUnavailable(ok[0]!.r) ? '' : ok[0]!.r.source.provider });
+    const xi = bestXIFromRatings(candidates, c.req.query('formation') ?? '4-3-3', { name: `${label} – ${competitionById(id)?.name ?? played[0]?.competition.name ?? id}`, kind, period: `${from}–${to}`, source: isUnavailable(ok[0]!.r) ? '' : ok[0]!.r.source.provider });
     if (!xi) return c.json(unavailable('ratings', 'För få spelare med betyg för att fylla alla positioner.'));
     return c.json({ data: { xi, matches: ok.length, candidates: candidates.length, from, to }, source: isUnavailable(ok[0]!.r) ? undefined : ok[0]!.r.source });
   });

@@ -31,3 +31,21 @@ Add tests against real, recorded responses in `packages/core/test/fixtures/`.
 
 - **News:** only feeds you have permission to display. The app shows the title, a short summary (at most 280 characters), the source, the time and a link to the original. Full text is never shown. Ask the publisher about RSS use in an app, or sign a partner agreement.
 - **Video:** only licensed embeds (ScoreBat). Allsvenskan highlights need an agreement with the rights holder.
+
+## TV guide (phase 2)
+
+TV and streaming information is shown **only** from a verified source. If no source is configured, the app says that, and shows no channels, commentators, times or links.
+
+| Source | What it gives | Config | Status |
+|---|---|---|---|
+| XMLTV/EPG feed from a channel or a licensed listings provider | Channel, start time, programme title (matched to fixtures by team names and time) | `TV_EPG_FEEDS` (JSON). `official: true` only when the feed comes from the rights holder. | Integrated and tested with a fixture feed. Needs an agreement for real feeds. |
+| Sportmonks TV stations | TV stations per fixture and country | `SPORTMONKS_TOKEN`, `SPORTMONKS_TV_COUNTRY_ID` | Adapter written to the documented format; no automated test and not called for real. |
+| Editorial file | Manually verified broadcasts | `TV_EDITORIAL_FILE`. Every entry needs an `https` `sourceUrl`. | Integrated and tested. |
+
+Free versus subscription access is shown only when it has been verified (`access`); otherwise it is shown as "okänt" ("unknown").
+
+## News licensing (phase 2)
+
+- News clusters are built only from `NEWS_FEEDS` entries marked `licensed: true`. No website is scraped.
+- Each item shows its title, a short summary, the source, the time and a link to the original publication.
+- Status labels (official / reported / rumour) come from the source's own wording and type. The AI summary must keep a rumour labelled as a rumour.

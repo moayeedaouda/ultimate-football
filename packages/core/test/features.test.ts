@@ -353,3 +353,16 @@ describe('datalager, finder, graf och flöde', () => {
     expect(classifyCompetitionName('Premier League')).toMatchObject({ women: false, youth: false });
   });
 });
+
+describe('turneringstabeller (riktig VM 2026-data)', () => {
+  it('räknar en tabell per grupp och utesluter utslagsmatcher', async () => {
+    const p = new OpenFootballProvider({ fetch: fetchFiles({ 'worldcup.json/master/2026': 'of-worldcup-2026.json' }), now: () => Date.parse('2026-12-04') });
+    const st = await p.standings('world-cup', '2026');
+    const groups = new Set(st.rows.map((r) => r.group));
+    expect(groups.size).toBeGreaterThanOrEqual(8);
+    for (const r of st.rows) {
+      expect(r.group).toMatch(/^Grupp /);
+      expect(r.played).toBeLessThanOrEqual(3);
+    }
+  });
+});

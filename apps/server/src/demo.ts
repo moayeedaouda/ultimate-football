@@ -31,6 +31,19 @@ const hash = (str: string) => [...str].reduce((a, c) => (a * 31 + c.charCodeAt(0
 const teamId = (i: number) => `${P}:team-${i}`;
 const playerId = (t: number, n: number) => `${P}:player-${t}-${n}`;
 
+/** Strikt tolkning av test-id:n – ogiltiga id:n ger "hittades inte" i stället för skräpdata. */
+function teamIdx(id: string): number {
+  const m = /^demo:team-(\d+)$/.exec(id);
+  const t = m ? Number(m[1]) : NaN;
+  if (!Number.isInteger(t) || !TEAMS[t]) throw new ProviderError('demo', 'Hittades inte', 404, 'not-found');
+  return t;
+}
+function playerIdx(id: string): [number, number] {
+  const m = /^demo:player-(\d+)-(\d+)$/.exec(id);
+  if (!m || !TEAMS[Number(m[1])]) throw new ProviderError('demo', 'Hittades inte', 404, 'not-found');
+  return [Number(m[1]), Number(m[2])];
+}
+
 function squad(t: number, now: Date): Player[] {
   return POS.map((pos, n) => {
     const r = rng(t * 100 + n);
@@ -181,13 +194,12 @@ export class DemoProvider implements FootballProvider {
   }
 
   async team(id: string): Promise<{ team: Team; squad?: Player[] }> {
-    const t = Number(id.split('-').pop());
-    if (!TEAMS[t]) throw new ProviderError(this.id, 'Hittades inte', 404, 'not-found');
+    const t = teamIdx(id);
     return { team: { id, name: TEAMS[t]!, country: 'Testland', founded: 1900 + t, venue: { name: `${TEAMS[t]} Arena (test)`, capacity: 10_000 + t * 1000 }, coach: { id: `${P}:coach-${t}`, name: `Tränare ${TEAMS[t]} (test)` } }, squad: squad(t, new Date(this.now())) };
   }
 
   async squadPlayers(id: string) {
-    return squad(Number(id.split('-').pop()), new Date(this.now()));
+    return squad(teamIdx(id), new Date(this.now()));
   }
 
   private seasonStats(p: Player): SeasonPlayerStats {
@@ -202,14 +214,14 @@ export class DemoProvider implements FootballProvider {
   }
 
   async player(id: string): Promise<{ player: Player; seasons: SeasonPlayerStats[] }> {
-    const [t, n] = id.replace(`${P}:player-`, '').split('-').map(Number) as [number, number];
+    const [t, n] = playerIdx(id);
     const p = squad(t, new Date(this.now()))[n];
     if (!p) throw new ProviderError(this.id, 'Hittades inte', 404, 'not-found');
     return { player: p, seasons: [this.seasonStats(p)] };
   }
 
   async playerExtras(id: string): Promise<Omit<PlayerProfile, 'player' | 'seasons'>> {
-    const [t] = id.replace(`${P}:player-`, '').split('-').map(Number) as [number];
+    const [t] = playerIdx(id);
     const prev = (t + 1) % TEAMS.length;
     return {
       career: [{ team: { id: teamId(prev), name: TEAMS[prev]! }, from: '2021', to: '2023' }, { team: { id: teamId(t), name: TEAMS[t]! }, from: '2024', to: '2026' }],
@@ -225,7 +237,7 @@ export class DemoProvider implements FootballProvider {
   }
 
   async availability(id: string): Promise<AvailabilityRecord[]> {
-    const t = Number(id.split('-').pop());
+    const t = teamIdx(id);
     const sq = squad(t, new Date(this.now()));
     const next = this.schedule().find((f) => (f.home.id === id || f.away.id === id) && f.status === 'scheduled');
     const at = new Date(this.now()).toISOString();
@@ -243,7 +255,7 @@ export class DemoProvider implements FootballProvider {
   }
 
   async transfers(id: string): Promise<Transfer[]> {
-    const t = Number(id.split('-').pop());
+    const t = teamIdx(id);
     const from = (t + 3) % TEAMS.length;
     return [{ id: `${id}:t1`, player: { id: playerId(t, 15), name: squad(t, new Date(this.now()))[15]!.name }, from: { id: teamId(from), name: TEAMS[from]! }, to: { id, name: TEAMS[t]! }, date: new Date(this.now() - 10 * 86_400_000).toISOString().slice(0, 10), type: 'Lån (test)', status: 'confirmed', source: { name: 'TESTDATA', kind: 'demo', fetchedAt: new Date(this.now()).toISOString() } }];
   }

@@ -1,22 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { type AlertType, DEFAULT_ALERT_TYPES } from '@ufa/core';
+import { ALERT_LABELS, type AlertType, DEFAULT_ALERT_TYPES } from '@ufa/core';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, Switch, Text, View } from 'react-native';
 import { Card, Divider, Pill, Screen, SectionHeader, UnavailableNote } from '@/components/ui';
 import { useSources } from '@/lib/api';
 import { disablePush, enablePush, syncPush } from '@/lib/notifications';
-import { type FollowEntity, type HomeSection, usePrefs } from '@/lib/store';
+import { type FollowEntity, type HomeSection, SECTION_LABELS, usePrefs } from '@/lib/store';
 import { font, space, useTheme } from '@/lib/theme';
 
-const SECTION_LABEL: Record<HomeSection, string> = {
-  live: 'Live-matcher', favorites: 'Mina lag', bigMatches: 'Största matcherna', today: 'Dagens matcher', upcoming: 'Kommande',
-  results: 'Senaste resultat', ai: 'AI-analyser', news: 'Nyheter', leagues: 'Populära ligor',
-};
-const ALERT_LABEL: Record<AlertType, string> = {
-  kickoff: 'Matchstart', goal: 'Mål', halftime: 'Halvtid', fulltime: 'Slutresultat', 'red-card': 'Röda kort', lineups: 'Startelvor',
-  'penalty-missed': 'Missade straffar', var: 'VAR-beslut', transfer: 'Transfernyheter', 'player-performance': 'Favoritspelares prestationer',
-};
+const SECTION_LABEL: Record<HomeSection, string> = SECTION_LABELS;
+const ALERT_LABEL: Record<AlertType, string> = ALERT_LABELS;
 
 function ToggleRow({ label, value, onChange, sub }: { label: string; value: boolean; onChange: (v: boolean) => void; sub?: string }) {
   const { c } = useTheme();
@@ -55,7 +49,7 @@ export default function Settings() {
   };
   const afterChange = () => { if (usePrefs.getState().notifications.enabled) void syncPush(usePrefs.getState()).catch(() => undefined); };
 
-  const followList = (kind: 'teams' | 'players' | 'competitions', title: string, prefix: string) => (
+  const followList = (kind: 'teams' | 'players' | 'competitions' | 'nationalTeams', title: string, prefix: string) => (
     prefs[kind].length === 0 ? null : (
       <View>
         <Text style={[font.tiny, { color: c.textFaint, paddingHorizontal: space(4), paddingTop: space(3) }]}>{title.toUpperCase()}</Text>
@@ -132,6 +126,7 @@ export default function Settings() {
         {followList('teams', 'Lag', 'team')}
         {followList('players', 'Spelare', 'player')}
         {followList('competitions', 'Ligor & turneringar', 'competition')}
+        {followList('nationalTeams', 'Landslag', 'team')}
         {!prefs.teams.length && !prefs.players.length && !prefs.competitions.length && <Text style={{ color: c.textDim, padding: space(4) }}>Du följer inget ännu.</Text>}
       </Card>
 

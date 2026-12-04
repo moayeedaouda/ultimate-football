@@ -9,6 +9,12 @@ import { useT } from '@/lib/i18n';
 import { font, radius, space, useTheme } from '@/lib/theme';
 
 const SUGGESTIONS = [
+  'Vilka matcher visas på TV ikväll?',
+  'Vilka spelare fyller år idag?',
+  'Vilka spelare är skadade i Malmö FF?',
+  'Vilken liga har flest mål per match?',
+  'Var kan jag se Arsenals nästa match?',
+  'Vilka övergångar är bekräftade och vilka är rykten?',
   'Varför vann laget?',
   'Vem var matchens bästa spelare?',
   'Vilket lag skapade flest chanser?',
@@ -42,10 +48,11 @@ function AnswerView({ a }: { a: AnalystAnswer }) {
   return (
     <View style={{ gap: space(4) }}>
       <Text style={[font.body, { color: c.text, lineHeight: 22 }]}>{a.summary}</Text>
-      {section(t('facts'), 'checkmark-circle', c.win, a.facts.map((f) => ({ text: f.text, meta: `Källa: ${f.source}` })))}
+      {section(t('facts'), 'checkmark-circle', c.win, a.facts.map((f) => ({ text: f.text, meta: `Källa: ${f.source}${f.asOf ? ` · per ${f.asOf}` : ''}` })))}
       {section(t('statistical'), 'stats-chart', c.away, a.statistical.map((f) => ({ text: f.text, meta: `Underlag: ${f.basis}` })))}
       {section(t('tactical'), 'git-network', c.warning, a.tactical.map((f) => ({ text: f.text, meta: `Tolkning · ${f.basis}` })))}
       {section(t('predictions'), 'telescope', c.live, a.predictions.map((f) => ({ text: f.text, meta: `Osäkerhet: ${f.uncertainty}` })))}
+      {section('Spekulation och rykten', 'chatbubbles', c.warning, (a.speculation ?? []).map((f) => ({ text: f.text, meta: `Ej bekräftat · ${f.basis}` })))}
       {section(t('dataGaps'), 'alert-circle', c.textDim, a.dataGaps.map((d) => ({ text: d })))}
       {a.toolsUsed.length > 0 && <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500' }]}>Data hämtad via: {a.toolsUsed.join(', ')}</Text>}
     </View>

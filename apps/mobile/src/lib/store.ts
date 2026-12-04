@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { AlertType, NotificationPrefs } from '@ufa/core';
+import type { AlertType, NotificationPrefs, SavedXI } from '@ufa/core';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -15,9 +15,17 @@ export interface FollowEntity {
   subtitle?: string;
 }
 
-export type HomeSection = 'live' | 'favorites' | 'today' | 'bigMatches' | 'upcoming' | 'results' | 'news' | 'leagues' | 'ai';
+export type HomeSection = 'briefing' | 'live' | 'favorites' | 'today' | 'bigMatches' | 'upcoming' | 'results' | 'tv' | 'injuries' | 'transfers' | 'birthdays' | 'form' | 'weekStats' | 'news' | 'leagues' | 'ai';
 
-export const ALL_SECTIONS: HomeSection[] = ['live', 'favorites', 'bigMatches', 'today', 'upcoming', 'results', 'ai', 'news', 'leagues'];
+export const ALL_SECTIONS: HomeSection[] = ['briefing', 'live', 'favorites', 'bigMatches', 'today', 'tv', 'upcoming', 'results', 'injuries', 'transfers', 'birthdays', 'form', 'weekStats', 'ai', 'news', 'leagues'];
+
+export const SECTION_LABELS: Record<HomeSection, string> = {
+  briefing: 'Dagens briefing', live: 'Live just nu', favorites: 'Mina lag', today: 'Dagens matcher', bigMatches: 'Största matcherna',
+  upcoming: 'Kommande', results: 'Senaste resultat', tv: 'På TV idag', injuries: 'Skador i mina lag', transfers: 'Övergångar',
+  birthdays: 'Födelsedagar', form: 'Form', weekStats: 'Veckans statistik', news: 'Nyheter', leagues: 'Populära ligor', ai: 'AI-analyser',
+};
+
+export type FollowKind = 'teams' | 'players' | 'competitions' | 'countries' | 'nationalTeams';
 
 export interface PrefsState {
   theme: 'system' | 'dark' | 'light';
@@ -25,6 +33,10 @@ export interface PrefsState {
   teams: FollowEntity[];
   players: FollowEntity[];
   competitions: FollowEntity[];
+  countries: FollowEntity[];
+  nationalTeams: FollowEntity[];
+  /** Egna startelvor – sparas bara lokalt. */
+  lineups: SavedXI[];
   recentSearches: string[];
   homeSections: Array<{ id: HomeSection; visible: boolean }>;
   notifications: {
@@ -38,8 +50,10 @@ export interface PrefsState {
 
   setTheme(t: PrefsState['theme']): void;
   setLanguage(l: PrefsState['language']): void;
-  toggleFollow(kind: 'teams' | 'players' | 'competitions', e: FollowEntity): void;
-  isFollowing(kind: 'teams' | 'players' | 'competitions', id: string): boolean;
+  toggleFollow(kind: FollowKind, e: FollowEntity): void;
+  isFollowing(kind: FollowKind, id: string): boolean;
+  saveLineup(xi: SavedXI): void;
+  deleteLineup(id: string): void;
   addSearch(q: string): void;
   clearSearches(): void;
   setRememberSearches(v: boolean): void;
@@ -62,6 +76,9 @@ const initial = () => ({
     { id: 'premier-league', name: 'Premier League' },
     { id: 'champions-league', name: 'Champions League' },
   ],
+  countries: [],
+  nationalTeams: [],
+  lineups: [],
   recentSearches: [],
   homeSections: ALL_SECTIONS.map((id) => ({ id, visible: true })),
   notifications: { enabled: false, types: {}, overrides: {} },
@@ -82,6 +99,8 @@ export const usePrefs = create<PrefsState>()(
         if (!get().rememberSearches || q.trim().length < 2) return;
         set((s) => ({ recentSearches: [q.trim(), ...s.recentSearches.filter((x) => x !== q.trim())].slice(0, 10) }));
       },
+      saveLineup: (xi) => set((s) => ({ lineups: [{ ...xi, updatedAt: new Date().toISOString() }, ...s.lineups.filter((x) => x.id !== xi.id)] })),
+      deleteLineup: (id) => set((s) => ({ lineups: s.lineups.filter((x) => x.id !== id) })),
       clearSearches: () => set({ recentSearches: [] }),
       setRememberSearches: (v) => set(v ? { rememberSearches: true } : { rememberSearches: false, recentSearches: [] }),
       moveSection: (id, dir) =>
@@ -124,7 +143,7 @@ export function toServerPrefs(s: PrefsState, tzOffsetMinutes: number): Notificat
   return {
     types: s.notifications.types,
     overrides: s.notifications.overrides,
-    followedTeams: s.teams.map((t) => t.id),
+    followedTeams: [...s.teams, ...s.nationalTeams].map((t) => t.id),
     followedPlayers: s.players.map((p) => p.id),
     followedCompetitions: s.competitions.map((c) => c.id),
     quietHours: s.notifications.quietHours ? { ...s.notifications.quietHours, tzOffsetMinutes } : undefined,

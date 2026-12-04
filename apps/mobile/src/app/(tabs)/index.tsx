@@ -3,7 +3,8 @@ import { COMPETITIONS, type Fixture } from '@ufa/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useMemo } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { BirthdaysSection, BriefingSection, FormSection, InjuriesSection, TransfersSection, TvTodaySection, WeekStatsSection } from '@/components/home';
 import { MatchCard, FixtureList } from '@/components/match';
 import { Card, Crest, Divider, Loading, Pill, Screen, SectionHeader, SourceTag, UnavailableNote } from '@/components/ui';
 import { dataOf, unavailable, useFixtures, useLive, useNews, useSources } from '@/lib/api';
@@ -45,7 +46,15 @@ export default function Home() {
   const refreshing = live.isRefetching || todayQ.isRefetching;
   const onRefresh = () => void qc.invalidateQueries();
 
+  const { width } = useWindowDimensions();
   const sections: Record<HomeSection, () => React.ReactNode> = {
+    briefing: () => <BriefingSection />,
+    tv: () => <TvTodaySection />,
+    injuries: () => <InjuriesSection />,
+    transfers: () => <TransfersSection />,
+    birthdays: () => <BirthdaysSection />,
+    form: () => <FormSection />,
+    weekStats: () => <WeekStatsSection width={Math.min(width, 720)} />,
     live: () => (
       <View style={{ gap: space(3) }} key="live">
         <SectionHeader title={t('liveNow')} icon="radio" action={liveFx.length ? `${liveFx.length} ${t('matches').toLowerCase()}` : undefined} onAction={() => router.push('/matches')} />
@@ -62,7 +71,7 @@ export default function Home() {
     ),
     favorites: () => (
       <View style={{ gap: space(3) }} key="fav">
-        <SectionHeader title={t('favorites')} icon="star" action={prefs.teams.length ? undefined : 'Hitta lag'} onAction={() => router.push('/search')} />
+        <SectionHeader title={t('favorites')} icon="star" action={prefs.teams.length ? undefined : 'Hitta lag'} onAction={() => router.push('/favorites')} />
         {prefs.teams.length === 0 ? (
           <Card style={{ padding: space(4), gap: space(3) }}>
             <Text style={{ color: c.textDim }}>Följ dina lag för en personlig startsida, egna notiser och nyheter.</Text>

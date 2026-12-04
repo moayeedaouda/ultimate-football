@@ -9,8 +9,8 @@ A football app that combines live scores (FotMob-style), deep statistics (Sofasc
 
 | Path | Contents |
 |---|---|
-| `packages/core` | Domain model, provider adapters (API-Football, football-data.org, openfootball), DataHub (fallback + cache), table engine, per-90 comparison, prediction model with backtest, notification logic, search, news ranking. |
-| `apps/server` | Hono API, live poller + Expo push, AI analyst (Claude with tool use), RSS news from licensed sources, ScoreBat video. |
+| `packages/core` | Domain model, league catalog (incl. World Cup groups), transparent ratings, availability/injuries, transfers, Build XI (formations, role fit, share codes), form index, finder, knowledge graph, daily briefing, provider adapters (API-Football, football-data.org, openfootball), DataHub (fallback + cache), table engine, per-90 comparison, prediction model with backtest, notification logic, search, news ranking. |
+| `apps/server` | Hono API, live poller + Expo push, AI analyst (Claude with tool use), RSS news from licensed sources and news clusters, TV guide from verified sources (XMLTV/EPG, Sportmonks, editorial file), ScoreBat video, labelled test-data provider (`DEMO_DATA=1`). |
 | `apps/mobile` | Expo SDK 58 / React Native / TypeScript / expo-router. iOS, Android and web. |
 | `supabase/migrations` | Postgres schema with RLS, user data and a `delete_my_data()` function. |
 | `docs/` | [STATUS.md](docs/STATUS.md) (what is done and what needs keys or agreements), [DATA_PROVIDERS.md](docs/DATA_PROVIDERS.md), screenshots. |
@@ -32,10 +32,21 @@ npx expo start                   # i = iOS, a = Android, w = web
 Without any keys the server runs on **openfootball** (open data, not live). In that mode you get fixtures, results, tables, team pages, head-to-head, search and validated predictions for PL, La Liga, Bundesliga, Serie A and Ligue 1.
 Add `API_FOOTBALL_KEY` for live scores, events, lineups, statistics, players, injuries and the Swedish competitions.
 
+## Phase 2 – navigation and features
+
+The app has ten sections: **Hem, Live, Matcher, Nyheter, TV-guide, Ligor, Spelare, Mina elvor, AI-analytiker, Favoriter**.
+On phones five of them are tabs and the rest are reached via **Mer**. On wide screens (≥ 900 px) all ten are shown in a left rail.
+See [STATUS.md](docs/STATUS.md#phase-2) for what is verified with real data, what is verified only with test data, and what needs keys.
+
+### Test data
+
+`DEMO_DATA=1` in `apps/server/.env` turns on a separate, invented league ("Testligan"). Its ids all start with `demo:`, and every view shows a **TESTDATA** badge.
+It never mixes with real data and must never be enabled in production.
+
 ## Checks
 
 ```bash
-npm test           # 45 tests (core + server)
+npm test           # 88 tests (core 64 + server 24)
 npm run typecheck  # core, server, mobile
 npm run backtest   # walk-forward validation of the prediction model per league
 ```

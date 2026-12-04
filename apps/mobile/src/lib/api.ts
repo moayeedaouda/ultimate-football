@@ -1,5 +1,7 @@
 import type {
-  BacktestResult, Fixture, MatchDetail, MatchPrediction, NewsItem, Player, PlayerComparison, Result, SearchDoc,
+  AvailabilityRecord, BirthdayEntry, Briefing, Broadcast, CatalogEntry, CompetitionSummary, FormIndex, GraphEdge, GraphNode, Importance,
+  MatchRatings, NewsCluster, PlayerProfile, SavedXI, TimelineItem, Transfer, TransferRadar, TvGuideEntry, XIAnalysis,
+  BacktestResult, Fixture, compareCompetitions as CompareCompetitionsFn, compareTeams as CompareTeamsFn, teamSplits as TeamSplitsFn, MatchDetail, MatchPrediction, NewsItem, Player, PlayerComparison, Result, SearchDoc,
   SeasonPlayerStats, Sourced, Standings, StandingRow, Team, TeamForm, Unavailable, VideoItem,
 } from '@ufa/core';
 import { keepPreviousData, useQuery, type UseQueryOptions } from '@tanstack/react-query';
@@ -27,9 +29,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+/** Querystring utan tomma värden. */
+export function qs(p: Record<string, string | undefined>): string {
+  const parts = Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${enc(v!)}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+}
 
 export const api = {
-  sources: () => request<{ football: Array<{ id: string; label: string; live: boolean; capabilities: string[]; attribution: string; liveRefreshMs?: number }>; ai: boolean; news: boolean; video: boolean }>('/sources'),
+  sources: () => request<{ football: Array<{ id: string; label: string; live: boolean; capabilities: string[]; attribution: string; liveRefreshMs?: number }>; ai: boolean; news: boolean; video: boolean; newsSources?: Array<{ name: string; kind: string; language?: string; images: boolean }>; tv?: boolean; tvSources?: Array<{ name: string; kind: string; official: boolean; channels: string[] }>; demo?: boolean }>('/sources'),
   competitions: () => request<Array<{ id: string; name: string; country?: { name: string }; type: string; women: boolean; youth: boolean; popularity: number; season: string; covered: boolean }>>('/competitions'),
   live: () => request<Result<Fixture[]>>('/fixtures/live'),
   fixtures: (date: string) => request<Result<Fixture[]>>(`/fixtures?date=${date}`),
@@ -49,21 +56,83 @@ export const api = {
   videos: (teams?: string[]) => request<Result<VideoItem[]>>(`/videos${teams?.length ? `?teams=${enc(teams.join(','))}` : ''}`),
   ask: (body: { question: string; context?: Record<string, string>; history?: Array<{ role: 'user' | 'assistant'; content: string }> }) =>
     request<AnalystAnswer>('/ai/ask', { method: 'POST', body: JSON.stringify(body) }),
+  // --- Nya funktioner ---
+  catalog: (p: Record<string, string | undefined>) => request<{ items: CatalogEntry[]; total: number; countries: string[] }>(`/catalog${qs(p)}`),
+  tv: (date: string, p: { channels?: string; free?: boolean; only?: boolean } = {}) =>
+    request<TvGuide | Unavailable>(`/tv${qs({ date, channels: p.channels, free: p.free ? '1' : undefined, only: p.only ? '1' : undefined })}`),
+  tvWhere: (q: string) => request<{ query: string; results: TvGuideEntry[] } | Unavailable>(`/tv/where?q=${enc(q)}`),
+  matchTv: (id: string) => request<TvGuideEntry | Unavailable>(`/matches/${enc(id)}/tv`),
+  newsSources: () => request<{ sources: Array<{ name: string; kind: string; language?: string; images: boolean }> }>('/news/sources'),
+  clusters: (p: Record<string, string | undefined>) => request<Result<NewsCluster[]>>(`/news/clusters${qs(p)}`),
+  cluster: (id: string) => request<NewsCluster>(`/news/clusters/${enc(id)}`),
+  clusterSummary: (id: string) => request<ClusterSummary>(`/news/clusters/${enc(id)}/summary`, { method: 'POST' }),
+  ratings: (id: string) => request<Result<MatchRatings>>(`/matches/${enc(id)}/ratings`),
+  matchNews: (id: string) => request<{ data: NewsCluster[] } | Unavailable>(`/matches/${enc(id)}/news`),
+  analysis: (id: string) => request<Result<MatchAnalysis>>(`/matches/${enc(id)}/analysis`),
+  profile: (id: string) => request<Result<PlayerProfile>>(`/players/${enc(id)}/profile`),
+  availability: (id: string) => request<Result<AvailabilityRecord[]>>(`/teams/${enc(id)}/availability`),
+  teamTransfers: (id: string) => request<{ radar: TransferRadar; confirmedUnavailable?: string }>(`/teams/${enc(id)}/transfers`),
+  teamStats: (id: string, season?: string) => request<Result<{ splits: TeamSplits; formIndex: FormIndex }>>(`/teams/${enc(id)}/stats${qs({ season })}`),
+  teamSearch: (q: string, national?: boolean) => request<{ results: Team[] }>(`/teams/search${qs({ q, national: national === undefined ? undefined : national ? '1' : '0' })}`),
+  injuryRadar: (teams: string[]) => request<{ groups: Array<{ team?: { id: string; name: string; logo?: string }; records: AvailabilityRecord[] }>; unavailable: Array<{ team: string; message: string }> }>(`/radar/injuries?teams=${enc(teams.join(','))}`),
+  transferRadar: (teams: string[]) => request<{ radar: TransferRadar; unavailable: Array<{ team: string; message: string }>; newsConfigured: boolean }>(`/radar/transfers?teams=${enc(teams.join(','))}`),
+  birthdays: (p: { teams?: string[]; days?: number; from?: string }) => request<{ data: BirthdayEntry[]; source: { providers: string[]; fetchedAt: string; teams: number } } | Unavailable>(`/birthdays${qs({ teams: p.teams?.join(','), days: p.days ? String(p.days) : undefined, from: p.from })}`),
+  national: () => request<{ tournaments: Array<{ id: string; name: string; women: boolean; youth: boolean; ageGroup?: string; season: string; covered: boolean }>; featured: Team[]; teamSearch: boolean; note?: string }>('/national'),
+  compareTeams: (a: string, b: string, season?: string) => request<Result<TeamComparison>>(`/compare/teams${qs({ a, b, season })}`),
+  compareCompetitions: (ids: string[], season?: string) => request<{ data: CompetitionComparison; sources: Array<{ label: string; provider: string; fetchedAt: string }>; missing: Array<{ id: string; message: string }> }>(`/compare/competitions${qs({ ids: ids.join(','), season })}`),
+  compareSeasons: (id: string, seasons: string[]) => request<{ data: CompetitionComparison; missing: Array<{ season: string; message: string }> }>(`/compare/seasons${qs({ competition: id, seasons: seasons.join(',') })}`),
+  competitionSummary: (id: string, season?: string) => request<Result<CompetitionSummary>>(`/competitions/${enc(id)}/summary${qs({ season })}`),
+  teamOfPeriod: (id: string, kind: 'week' | 'month' | 'season') => request<Result<{ xi: SavedXI; matches: number; candidates: number; from: string; to: string }>>(`/competitions/${enc(id)}/team-of-period?kind=${kind}`),
+  finder: (p: Record<string, string | undefined>) => request<{ data: Array<{ fixture: Fixture; broadcasts: Broadcast[]; importance: Importance }>; tvConfigured: boolean; unavailable?: Unavailable }>(`/finder${qs(p)}`),
+  graph: (id: string) => request<{ node?: GraphNode; relations: Array<{ kind: string; label: string; items: Array<{ node: GraphNode; edge: GraphEdge }> }>; size: { nodes: number; edges: number } }>(`/graph/${enc(id)}`),
+  feed: (body: { teams: string[]; players: string[]; competitions: string[] }) => request<{ briefing: Briefing; timeline: TimelineItem[] }>('/feed', { method: 'POST', body: JSON.stringify(body) }),
+  analyzeXI: (xi: SavedXI, useAi: boolean) => request<{ analysis: XIAnalysis; ai: XIAiAnalysis | null; aiError?: string }>('/xi/analyze', { method: 'POST', body: JSON.stringify({ xi, ai: useAi }) }),
   registerDevice: (id: string, body: unknown) => request<{ ok: true }>(`/devices/${enc(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   unregisterDevice: (id: string) => request<{ ok: true }>(`/devices/${enc(id)}`, { method: 'DELETE' }),
 };
 
 export interface AnalystAnswer {
   summary: string;
-  facts: Array<{ text: string; source: string }>;
+  facts: Array<{ text: string; source: string; asOf?: string }>;
   statistical: Array<{ text: string; basis: string }>;
   tactical: Array<{ text: string; basis: string }>;
   predictions: Array<{ text: string; uncertainty: string }>;
+  /** Spekulation/rykten – alltid tydligt avskilt från fakta. */
+  speculation?: Array<{ text: string; basis: string }>;
   dataGaps: string[];
   toolsUsed: string[];
 }
 
-export function unavailable<T>(r: Result<T> | undefined): r is Unavailable {
+export interface TvGuide {
+  date: string;
+  entries: TvGuideEntry[];
+  channels: Broadcast['channel'][];
+  errors: string[];
+  sources: Array<{ name: string; kind: string; official: boolean; channels: string[] }>;
+}
+
+export interface ClusterSummary {
+  sentences: Array<{ text: string; sources: number[] }>;
+  perspectives: Array<{ source: string; angle: string }>;
+  status: string;
+  model: string;
+  removed: number;
+}
+export interface XIAiAnalysis { summary: string; strengths: string[]; weaknesses: string[]; balance: string; suggestions: string[] }
+export type TeamSplits = ReturnType<typeof TeamSplitsFn>;
+export type CompetitionComparison = ReturnType<typeof CompareCompetitionsFn>;
+export type TeamComparison = ReturnType<typeof CompareTeamsFn> & { formIndex: { a: FormIndex; b: FormIndex } };
+export interface MatchAnalysis {
+  fixture: Fixture;
+  keyStats: Array<{ key: string; home: number; away: number }>;
+  findings: string[];
+  ratings: MatchRatings | null;
+  ratingsUnavailable?: string;
+  missing: string[];
+  notes?: string[];
+}
+
+export function unavailable<T>(r: T | Unavailable | undefined): r is Unavailable {
   return !!r && (r as Unavailable).unavailable === true;
 }
 export function dataOf<T>(r: Result<T> | undefined): T | undefined {
@@ -99,6 +168,29 @@ export const usePlayer = (id: string) => q(['player', id], () => api.player(id),
 export const useCompare = (a?: string, b?: string) => q(['compare', a, b], () => api.compare(a!, b!), { enabled: !!a && !!b });
 export const useSearch = (text: string) => q(['search', text], () => api.search(text), { enabled: text.trim().length >= 2, staleTime: 60_000 });
 export const useNews = (tags: string[], cats: string[]) => q(['news', tags, cats], () => api.news(tags, cats), { staleTime: 5 * 60_000 });
+export const useCatalog = (p: Record<string, string | undefined>) => q(['catalog', p], () => api.catalog(p), { staleTime: 60 * 60_000 });
+export const useTv = (date: string, p: { channels?: string; free?: boolean; only?: boolean } = {}) => q(['tv', date, p], () => api.tv(date, p), { staleTime: 5 * 60_000 });
+export const useTvWhere = (text: string) => q(['tvWhere', text], () => api.tvWhere(text), { enabled: text.trim().length >= 2 });
+export const useMatchTv = (id: string, enabled = true) => q(['matchTv', id], () => api.matchTv(id), { enabled });
+export const useClusters = (p: Record<string, string | undefined>) => q(['clusters', p], () => api.clusters(p), { staleTime: 5 * 60_000 });
+export const useCluster = (id: string) => q(['cluster', id], () => api.cluster(id));
+export const useRatings = (id: string, enabled = true) => q(['ratings', id], () => api.ratings(id), { enabled });
+export const useMatchNews = (id: string, enabled = true) => q(['matchNews', id], () => api.matchNews(id), { enabled });
+export const useAnalysis = (id: string, enabled = true) => q(['analysis', id], () => api.analysis(id), { enabled });
+export const useProfile = (id: string) => q(['profile', id], () => api.profile(id), { staleTime: 30 * 60_000 });
+export const useAvailability = (id: string) => q(['availability', id], () => api.availability(id), { staleTime: 10 * 60_000 });
+export const useTeamTransfers = (id: string) => q(['teamTransfers', id], () => api.teamTransfers(id), { staleTime: 30 * 60_000 });
+export const useTeamStats = (id: string) => q(['teamStats', id], () => api.teamStats(id), { staleTime: 30 * 60_000 });
+export const useTeamSearch = (text: string, national?: boolean) => q(['teamSearch', text, national], () => api.teamSearch(text, national), { enabled: text.trim().length >= 2 });
+export const useInjuryRadar = (teams: string[]) => q(['injuryRadar', teams], () => api.injuryRadar(teams), { enabled: teams.length > 0, staleTime: 10 * 60_000 });
+export const useTransferRadar = (teams: string[]) => q(['transferRadar', teams], () => api.transferRadar(teams), { staleTime: 10 * 60_000 });
+export const useBirthdays = (p: { teams?: string[]; days?: number }) => q(['birthdays', p], () => api.birthdays(p), { staleTime: 60 * 60_000 });
+export const useNational = () => q(['national'], api.national, { staleTime: 60 * 60_000 });
+export const useCompetitionSummary = (id: string, season?: string) => q(['compSummary', id, season], () => api.competitionSummary(id, season), { staleTime: 30 * 60_000 });
+export const useTeamOfPeriod = (id: string, kind: 'week' | 'month' | 'season', enabled = true) => q(['teamOfPeriod', id, kind], () => api.teamOfPeriod(id, kind), { enabled, staleTime: 60 * 60_000 });
+export const useFinder = (p: Record<string, string | undefined>) => q(['finder', p], () => api.finder(p), { staleTime: 60_000 });
+export const useGraph = (id: string) => q(['graph', id], () => api.graph(id), { staleTime: 30 * 60_000 });
+export const useFeed = (body: { teams: string[]; players: string[]; competitions: string[] }) => q(['feed', body], () => api.feed(body), { staleTime: 5 * 60_000 });
 export const useVideos = (teams?: string[]) => q(['videos', teams], () => api.videos(teams), { staleTime: 10 * 60_000 });
 
 export type { Fixture, MatchDetail, StandingRow, Standings, SeasonPlayerStats, NewsItem, Player, Team };

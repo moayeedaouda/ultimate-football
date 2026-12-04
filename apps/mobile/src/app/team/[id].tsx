@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { FormPills, StatTile } from '@/components/charts';
 import { FixtureList } from '@/components/match';
-import { Avatar, Card, Crest, Divider, FollowButton, KeyValue, Loading, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
-import { dataOf, unavailable, useNews, useTeam } from '@/lib/api';
+import { Avatar, Card, Crest, Divider, FollowButton, KeyValue, Loading, Pill, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
+import { AvailabilityRow, Badge, SourceLine, TestDataBadge, isDemo } from '@/components/feature';
+import { dataOf, unavailable, useAvailability, useNews, useTeam, useTeamStats, useTeamTransfers } from '@/lib/api';
 import { POSITION_LABEL, relativeTime } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { usePrefs } from '@/lib/store';
@@ -13,7 +14,7 @@ import { font, space, useTheme } from '@/lib/theme';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 
-type Tab = 'overview' | 'fixtures' | 'squad' | 'stats' | 'news';
+type Tab = 'overview' | 'fixtures' | 'squad' | 'availability' | 'transfers' | 'stats' | 'news';
 
 export default function TeamScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,6 +26,10 @@ export default function TeamScreen() {
   const news = useNews([id], []);
   const following = usePrefs((s) => s.teams.some((x) => x.id === id));
   const toggle = usePrefs((s) => s.toggleFollow);
+  const followingNat = usePrefs((s) => s.nationalTeams.some((x) => x.id === id));
+  const avail = useAvailability(id);
+  const transfers = useTeamTransfers(id);
+  const stats = useTeamStats(id);
   if (q.isPending) return <Loading label={t('loading')} />;
   const d = q.data;
   const teamRes = d?.team;
@@ -44,11 +49,15 @@ export default function TeamScreen() {
             <Text style={[font.small, { color: c.textDim }]}>{[team?.country, team?.venue?.name].filter(Boolean).join(' · ')}</Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row' }}>
-          <FollowButton following={following} onPress={() => toggle('teams', { id, name, image: team?.logo })} />
+        <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
+          {team?.national
+            ? <FollowButton following={followingNat} onPress={() => toggle('nationalTeams', { id, name, image: team?.logo, subtitle: 'Landslag' })} />
+            : <FollowButton following={following} onPress={() => toggle('teams', { id, name, image: team?.logo, subtitle: team?.country })} />}
+          <Pill label="Kopplingar" icon="git-network-outline" onPress={() => router.push({ pathname: '/graph/[id]', params: { id } })} />
+          <TestDataBadge show={isDemo(id)} />
         </View>
         {unavailable(teamRes) && <UnavailableNote info={teamRes} />}
-        <Tabs<Tab> tabs={[{ id: 'overview', label: t('overview') }, { id: 'fixtures', label: t('fixtures') }, { id: 'squad', label: t('squad') }, { id: 'stats', label: t('stats') }, { id: 'news', label: t('news') }]} value={tab} onChange={setTab} />
+        <Tabs<Tab> tabs={[{ id: 'overview', label: t('overview') }, { id: 'fixtures', label: t('fixtures') }, { id: 'squad', label: t('squad') }, { id: 'availability', label: 'Skador' }, { id: 'transfers', label: 'Övergångar' }, { id: 'stats', label: t('stats') }, { id: 'news', label: t('news') }]} value={tab} onChange={setTab} />
 
         {tab === 'overview' && (
           <>
@@ -67,17 +76,9 @@ export default function TeamScreen() {
               <KeyValue label="Arena" value={team?.venue?.name} />
               <KeyValue label="Kapacitet" value={team?.venue?.capacity?.toLocaleString('sv-SE')} />
             </Card>
-            <SectionHeader title={t('injuries')} icon="medkit" />
-            {d && unavailable(d.injuries) ? <UnavailableNote info={d.injuries} compact /> : (dataOf(d?.injuries) ?? []).length === 0 ? <Text style={{ color: c.textDim }}>Inga rapporterade skador eller avstängningar.</Text> : (
-              <Card>{dataOf(d?.injuries)!.map((p, i) => (
-                <View key={p.id}>{i > 0 && <Divider />}
-                  <View style={{ flexDirection: 'row', gap: space(3), padding: space(3), alignItems: 'center' }}>
-                    <Avatar uri={p.photo} name={p.name} size={32} />
-                    <View style={{ flex: 1 }}><Text style={{ color: c.text, fontWeight: '600' }}>{p.name}</Text><Text style={[font.tiny, { color: c.textDim }]}>{p.injury?.type} {p.injury?.reason ? `· ${p.injury.reason}` : ''}</Text></View>
-                    <Text style={[font.tiny, { color: c.textFaint }]}>Källa: {p.injury?.source}</Text>
-                  </View>
-                </View>
-              ))}</Card>
+            <SectionHeader title={t('injuries')} icon="medkit" action="Alla" onAction={() => setTab('availability')} />
+            {avail.isPending ? <Loading /> : unavailable(avail.data) ? <UnavailableNote info={avail.data} compact /> : (dataOf(avail.data) ?? []).length === 0 ? <Text style={{ color: c.textDim }}>Inga rapporterade skador eller avstängningar.</Text> : (
+              <Card>{dataOf(avail.data)!.slice(0, 4).map((r, i) => <View key={r.id}>{i > 0 && <Divider />}<AvailabilityRow r={r} /></View>)}</Card>
             )}
           </>
         )}
@@ -105,6 +106,54 @@ export default function TeamScreen() {
             );
           })
         ))}
+        {tab === 'availability' && (avail.isPending ? <Loading /> : unavailable(avail.data) ? <UnavailableNote info={avail.data} /> : (
+          <>
+            {(dataOf(avail.data) ?? []).length === 0 ? <Text style={{ color: c.textDim }}>Inga rapporterade skador eller avstängningar.</Text> : (
+              <Card>{dataOf(avail.data)!.map((r, i) => <View key={r.id}>{i > 0 && <Divider />}<AvailabilityRow r={r} /></View>)}</Card>
+            )}
+            <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500' }]}>Status och källa visas för varje spelare. "Tillbaka i truppen" härleds ur den senast publicerade startelvan/truppen.</Text>
+          </>
+        ))}
+        {tab === 'transfers' && (transfers.isPending ? <Loading /> : transfers.data && (
+          <>
+            {transfers.data.confirmedUnavailable && <UnavailableNote compact info={transfers.data.confirmedUnavailable} />}
+            {transfers.data.radar.confirmed.length > 0 && (
+              <Card>{transfers.data.radar.confirmed.slice(0, 30).map((tr, i) => (
+                <View key={tr.id}>{i > 0 && <Divider />}
+                  <Pressable onPress={() => router.push({ pathname: '/player/[id]', params: { id: tr.player.id } })} style={{ padding: space(4), gap: 3 }}>
+                    <View style={{ flexDirection: 'row', gap: space(2) }}><Badge label={tr.to?.id === id ? 'In' : 'Ut'} color={tr.to?.id === id ? c.win : c.away} /><TestDataBadge show={tr.source.kind === 'demo'} /></View>
+                    <Text style={{ color: c.text, fontWeight: '600' }}>{tr.player.name}</Text>
+                    <Text style={[font.small, { color: c.textDim }]}>{tr.from?.name ?? '?'} → {tr.to?.name ?? '?'}{tr.type ? ` · ${tr.type}` : ''}{tr.date ? ` · ${tr.date}` : ''}</Text>
+                    <SourceLine name={tr.source.name} kind={tr.source.kind} url={tr.source.url} />
+                  </Pressable>
+                </View>
+              ))}</Card>
+            )}
+            {[...transfers.data.radar.official, ...transfers.data.radar.reports, ...transfers.data.radar.rumours].slice(0, 15).map((n) => (
+              <Card key={n.id} onPress={() => void WebBrowser.openBrowserAsync(n.url)} style={{ padding: space(4), gap: 4 }}>
+                <Badge label={n.status === 'confirmed' ? 'Officiellt' : n.status === 'rumour' ? 'Rykte' : 'Uppgift – ej bekräftad'} color={n.status === 'confirmed' ? c.win : n.status === 'rumour' ? c.warning : c.away} />
+                <Text style={{ color: c.text }}>{n.title}</Text>
+                <SourceLine name={n.source} kind={n.sourceKind} at={n.publishedAt} />
+              </Card>
+            ))}
+            {transfers.data.radar.confirmed.length + transfers.data.radar.official.length + transfers.data.radar.reports.length + transfers.data.radar.rumours.length === 0 && <Text style={{ color: c.textDim }}>Inga övergångar i anslutna källor.</Text>}
+          </>
+        ))}
+        {tab === 'stats' && dataOf(stats.data) && (() => {
+          const sd = dataOf(stats.data)!;
+          return (
+            <Card style={{ padding: space(4), gap: space(2) }}>
+              <SectionHeader title={`Form Index: ${sd.formIndex.index ?? '–'}`} icon="pulse" />
+              {sd.formIndex.components.map((x) => <Text key={x.label} style={[font.small, { color: c.textDim, fontWeight: '400' }]}>{x.label}: {x.value} (vikt {Math.round(x.weight * 100)}%)</Text>)}
+              <Text style={[font.tiny, { color: c.textFaint }]}>{sd.formIndex.note}</Text>
+              <Divider />
+              {([['Totalt', sd.splits.total], ['Hemma', sd.splits.home], ['Borta', sd.splits.away], ['Senaste 5', sd.splits.last5], ['Senaste 10', sd.splits.last10]] as const).map(([l, x]) => (
+                <Text key={l} style={{ color: c.text }}>{l}: {x.played} m · {x.won}V {x.drawn}O {x.lost}F · {x.goalsFor}–{x.goalsAgainst} · {x.ppg ?? '–'} p/m</Text>
+              ))}
+              {sd.splits.halves && <Text style={[font.small, { color: c.textDim }]}>Halvlekar ({sd.splits.halves.matches} m): 1:a {sd.splits.halves.firstHalf.for}–{sd.splits.halves.firstHalf.against}, 2:a {sd.splits.halves.secondHalf.for}–{sd.splits.halves.secondHalf.against}</Text>}
+            </Card>
+          );
+        })()}
         {tab === 'stats' && (form ? (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>

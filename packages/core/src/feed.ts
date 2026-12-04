@@ -21,7 +21,8 @@ export class KnowledgeGraph {
 
   node(n: GraphNode) {
     const prev = this.nodes.get(n.id);
-    this.nodes.set(n.id, { ...prev, ...n, image: n.image ?? prev?.image });
+    // En befintlig nod behåller sin typ och sitt namn om den nya uppgiften saknar namn.
+    this.nodes.set(n.id, prev ? { ...prev, label: n.label || prev.label, image: n.image ?? prev.image } : n);
   }
 
   edge(e: GraphEdge) {
@@ -156,6 +157,12 @@ export const EDGE_LABELS: Record<EdgeKind, string> = {
 // Football Timeline och Daily Briefing
 // ---------------------------------------------------------------------------
 
+const PREFIX_LABEL: Record<string, string> = { af: 'API-Football', fd: 'football-data.org', of: 'openfootball', demo: 'TESTDATA', sm: 'Sportmonks' };
+/** Leverantörens namn utifrån id-prefixet (t.ex. "of:…" → openfootball). */
+export function providerLabel(id: string): string | undefined {
+  return PREFIX_LABEL[id.split(':')[0] ?? ''];
+}
+
 export type TimelineKind = 'result' | 'live' | 'upcoming' | 'news' | 'injury' | 'transfer' | 'birthday' | 'tv';
 
 export interface TimelineItem {
@@ -185,8 +192,10 @@ export function buildTimeline(input: FeedInput, follow: { teamIds: string[]; pla
   const ids = new Set([...follow.teamIds, ...follow.playerIds, ...follow.competitionIds]);
   const rel = (xs: Array<string | undefined>) => xs.some((x) => x && ids.has(x));
   const out: TimelineItem[] = [];
-  const fsrc = input.sources?.fixtures ?? 'matchdata';
+  const fsrc0 = input.sources?.fixtures ?? 'matchdata';
   for (const f of input.fixtures ?? []) {
+    // Källan avgörs per match (id-prefixet), eftersom flera leverantörer kan bidra samma dag.
+    const fsrc = providerLabel(f.id) ?? fsrc0;
     if (!rel([f.home.id, f.away.id, f.competition.id])) continue;
     const label = `${f.home.name} – ${f.away.name}`;
     if (FINISHED_STATUSES.has(f.status)) out.push({ id: `r:${f.id}`, kind: 'result', at: f.kickoff, title: `${f.home.name} ${f.score.home}–${f.score.away} ${f.away.name}`, body: f.competition.name, entityIds: [f.home.id, f.away.id], link: { type: 'match', id: f.id }, source: fsrc });
@@ -215,7 +224,11 @@ export function buildTimeline(input: FeedInput, follow: { teamIds: string[]; pla
     if (!f || !rel([f.home.id, f.away.id, f.competition.id])) continue;
     out.push({ id: `tv:${b.id}`, kind: 'tv', at: b.broadcastStart ?? f.kickoff, title: `${f.home.name} – ${f.away.name} visas i ${b.channel.name}`, entityIds: [f.home.id, f.away.id], link: { type: 'match', id: f.id }, source: b.source.name });
   }
-  return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // Kommande först (närmast överst), därefter det som hänt – senaste först.
+  const t = (x: TimelineItem) => Date.parse(x.at);
+  const future = out.filter((x) => t(x) > now).sort((a, b) => t(a) - t(b));
+  const past = out.filter((x) => t(x) <= now).sort((a, b) => t(b) - t(a));
+  return [...future, ...past];
 }
 
 export interface Briefing {

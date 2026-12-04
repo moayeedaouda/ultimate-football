@@ -94,10 +94,13 @@ export function StandingsTable({ rows, highlight, compact, view = 'table' }: { r
         {showForm && <Text style={[font.tiny, { color: c.textFaint, width: 90 }]}>Form</Text>}
         {cols.map((h) => <Text key={h} style={[font.tiny, { color: c.textFaint, width: h === 'Mål' ? 46 : 28, textAlign: 'center' }]}>{h}</Text>)}
       </View>
-      {rows.map((r) => {
+      {rows.map((r, i) => {
         const hl = highlight?.includes(r.team.id);
+        const groupHeader = r.group && r.group !== rows[i - 1]?.group;
         return (
-          <Pressable key={r.team.id} onPress={() => router.push({ pathname: '/team/[id]', params: { id: r.team.id } })} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space(2.5), paddingHorizontal: space(3), backgroundColor: hl ? c.accent + '1A' : pressed ? c.cardAlt : 'transparent' })}>
+          <View key={`${r.group ?? ''}${r.team.id}`}>
+          {groupHeader && <Text style={[font.tiny, { color: c.accent, paddingHorizontal: space(3), paddingTop: space(3), paddingBottom: space(1) }]}>{r.group!.toUpperCase()}</Text>}
+          <Pressable onPress={() => router.push({ pathname: '/team/[id]', params: { id: r.team.id } })} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space(2.5), paddingHorizontal: space(3), backgroundColor: hl ? c.accent + '1A' : pressed ? c.cardAlt : 'transparent' })}>
             <View style={{ width: 26, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <View style={{ width: 3, height: 18, borderRadius: 2, backgroundColor: r.zone ? c.zone[r.zone] : 'transparent' }} />
               <Text style={[font.small, { color: c.text }]}>{r.rank}</Text>
@@ -113,6 +116,7 @@ export function StandingsTable({ rows, highlight, compact, view = 'table' }: { r
               </Text>
             ))}
           </Pressable>
+          </View>
         );
       })}
       {zones.length > 0 && (

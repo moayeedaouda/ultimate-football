@@ -17,7 +17,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 /** Vilken grundposition (G/D/M/F) passar en roll, och hur väl (1 = naturlig, 0.5 = möjlig). */
-const ROLE_FIT: Record<Role, Partial<Record<Position, number>>> = {
+export const ROLE_FIT: Record<Role, Partial<Record<Position, number>>> = {
   GK: { GK: 1 },
   LB: { DF: 1, MF: 0.5 }, RB: { DF: 1, MF: 0.5 }, CB: { DF: 1, MF: 0.4 },
   LWB: { DF: 0.9, MF: 0.8 }, RWB: { DF: 0.9, MF: 0.8 },

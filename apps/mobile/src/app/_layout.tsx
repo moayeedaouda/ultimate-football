@@ -52,6 +52,18 @@ export default function RootLayout() {
             <Stack.Screen name="compare" options={{ title: 'Jämför spelare' }} />
             <Stack.Screen name="search" options={{ title: 'Sök', presentation: 'modal' }} />
             <Stack.Screen name="settings" options={{ title: 'Inställningar' }} />
+            <Stack.Screen name="news/[id]" options={{ title: 'Nyhet' }} />
+            <Stack.Screen name="xi/[id]" options={{ title: 'Elva' }} />
+            <Stack.Screen name="xi/compare" options={{ title: 'Jämför elvor' }} />
+            <Stack.Screen name="graph/[id]" options={{ title: 'Kopplingar' }} />
+            <Stack.Screen name="national" options={{ title: 'Landslag' }} />
+            <Stack.Screen name="injuries" options={{ title: 'Skaderadar' }} />
+            <Stack.Screen name="transfers" options={{ title: 'Transferradar' }} />
+            <Stack.Screen name="birthdays" options={{ title: 'Födelsedagar' }} />
+            <Stack.Screen name="finder" options={{ title: 'Smart Match Finder' }} />
+            <Stack.Screen name="timeline" options={{ title: 'Tidslinje' }} />
+            <Stack.Screen name="stats" options={{ title: 'Statistik' }} />
+            <Stack.Screen name="sources" options={{ title: 'Datakällor' }} />
           </Stack>
         </ThemeProvider>
       </PersistQueryClientProvider>

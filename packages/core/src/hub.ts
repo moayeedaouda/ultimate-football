@@ -152,9 +152,14 @@ export class DataHub {
     return this.firstOf('events', p?.matchDetail ? [p] : [], () => `md:${fixtureId}`, () => 15_000, (x) => x.matchDetail!(fixtureId));
   }
 
-  team(teamId: string): Promise<Result<{ team: Team; squad?: Player[] }>> {
+  async team(teamId: string): Promise<Result<{ team: Team; squad?: Player[] }>> {
     const p = this.byPrefix(teamId);
-    return this.firstOf('teams', p?.team ? [p] : [], () => `team:${teamId}`, () => 6 * 60 * MIN, (x) => x.team!(teamId));
+    const r = await this.firstOf('teams', p?.team ? [p] : [], () => `team:${teamId}`, () => 6 * 60 * MIN, (x) => x.team!(teamId));
+    // Spelare i hämtade trupper blir sökbara (t.ex. för att välja spelare till en egen elva).
+    if (!isUnavailable(r) && r.data.squad?.length) {
+      this.search.add(r.data.squad.map((pl) => ({ id: pl.id, kind: 'player' as const, title: pl.name, subtitle: r.data.team.name, image: pl.photo, weight: 20 })));
+    }
+    return r;
   }
 
   teamFixtures(teamId: string, season?: string): Promise<Result<Fixture[]>> {
@@ -343,6 +348,12 @@ export class DataHub {
   async warmSearch(limit = 8): Promise<void> {
     const comps = COMPETITIONS.filter((c) => c.type === 'league').sort((a, b) => b.popularity - a.popularity).slice(0, limit);
     await Promise.all(comps.map((c) => this.standings(c.id).catch(() => undefined)));
+    // Lag som spelar idag blir också sökbara – även i tävlingar utanför topplistan.
+    const today = await this.fixturesByDate(new Date(this.now()).toISOString().slice(0, 10)).catch(() => undefined);
+    if (today && !isUnavailable(today)) {
+      const teams = new Map(today.data.flatMap((f) => [[f.home.id, { team: f.home, comp: f.competition.name }], [f.away.id, { team: f.away, comp: f.competition.name }]] as const));
+      this.search.add([...teams.values()].map(({ team, comp }) => ({ id: team.id, kind: 'team' as const, title: team.name, subtitle: comp, image: team.logo, weight: 10 })));
+    }
   }
 }
 

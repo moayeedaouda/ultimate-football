@@ -6,14 +6,16 @@ import { useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { CompareBar, FormPills, Pitch, ProbabilityBar, StandingsTable, StatTile } from '@/components/charts';
 import { EventTimeline, ScoreHeader } from '@/components/match';
-import { Avatar, Card, Divider, ErrorState, Loading, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
-import { dataOf, unavailable, useImpact, useMatch, usePrediction, useSources } from '@/lib/api';
+import { Card, Divider, ErrorState, Loading, Screen, SectionHeader, SourceTag, Tabs, UnavailableNote } from '@/components/ui';
+import { ClusterCard, TestDataBadge, TvEntryCard, isDemo } from '@/components/feature';
+import { RatingsView } from '@/components/ratings';
+import { dataOf, unavailable, useAnalysis, useImpact, useMatch, useMatchNews, useMatchTv, usePrediction, useRatings, useSources } from '@/lib/api';
 import { capabilityText } from '@/lib/capabilities';
 import { isFinished, pct, STAT_LABEL } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { font, radius, space, useTheme } from '@/lib/theme';
 
-type Tab = 'overview' | 'stats' | 'lineups' | 'events' | 'ratings' | 'impact' | 'analysis' | 'comments';
+type Tab = 'overview' | 'events' | 'stats' | 'lineups' | 'ratings' | 'tactical' | 'news' | 'tv' | 'post' | 'impact' | 'analysis' | 'comments';
 
 const STAT_ORDER: TeamMatchStatKey[] = ['possession', 'xg', 'shots', 'shotsOnTarget', 'shotsOffTarget', 'blockedShots', 'shotsInsideBox', 'corners', 'passes', 'passesAccurate', 'passAccuracy', 'tackles', 'duelsWon', 'fouls', 'freeKicks', 'offsides', 'saves', 'yellowCards', 'redCards'];
 
@@ -34,6 +36,10 @@ export default function MatchCenter() {
   const pred = usePrediction(id, !!md && (tab === 'analysis' || tab === 'overview'));
   const impact = useImpact(id, tab === 'impact');
   const sources = useSources();
+  const ratings = useRatings(id, tab === 'ratings');
+  const tv = useMatchTv(id, tab === 'tv' || tab === 'overview');
+  const news = useMatchNews(id, tab === 'news');
+  const post = useAnalysis(id, tab === 'post');
 
   if (q.isPending) return <Loading label={t('loading')} />;
   if (q.isError) return <Screen><ErrorState error={q.error} onRetry={() => void q.refetch()} /></Screen>;
@@ -42,10 +48,12 @@ export default function MatchCenter() {
   const p = dataOf(pred.data);
 
   const tabs: Array<{ id: Tab; label: string }> = [
-    { id: 'overview', label: t('overview') }, { id: 'stats', label: t('stats') }, { id: 'lineups', label: t('lineups') },
-    { id: 'events', label: t('events') }, { id: 'ratings', label: t('ratings') }, { id: 'impact', label: t('tableImpact') },
-    { id: 'analysis', label: t('analysis') }, { id: 'comments', label: t('comments') },
+    { id: 'overview', label: t('overview') }, { id: 'events', label: 'Live-händelser' }, { id: 'stats', label: t('stats') }, { id: 'lineups', label: t('lineups') },
+    { id: 'ratings', label: t('ratings') }, { id: 'tactical', label: 'Taktik' }, { id: 'news', label: t('news') }, { id: 'tv', label: 'TV' },
+    ...(isFinished(f.status) ? [{ id: 'post' as Tab, label: 'Eftermatch' }] : []),
+    { id: 'impact', label: t('tableImpact') }, { id: 'analysis', label: upcoming ? 'Prognos' : t('analysis') }, { id: 'comments', label: t('comments') },
   ];
+  const tvEntry = tv.data && !unavailable(tv.data) ? tv.data : undefined;
 
   const keyEvents = (md.events ?? []).filter((e) => e.type !== 'substitution');
   const pitchWidth = Math.min(width - space(8), 420);
@@ -56,6 +64,14 @@ export default function MatchCenter() {
       <Screen header={<><ScoreHeader f={f} /><View style={{ paddingHorizontal: space(3), paddingVertical: space(2), backgroundColor: c.surface }}><Tabs tabs={tabs} value={tab} onChange={setTab} /></View></>} onRefresh={() => void q.refetch()} refreshing={q.isRefetching}>
         {tab === 'overview' && (
           <>
+            {isDemo(f.id) && <TestDataBadge />}
+            {md.notes?.map((n) => <UnavailableNote key={n} compact info={n} />)}
+            {tvEntry && tvEntry.broadcasts.length > 0 && (
+              <Card style={{ padding: space(4), gap: 4 }} onPress={() => setTab('tv')}>
+                <SectionHeader title="Visas på" icon="tv" action="Detaljer" onAction={() => setTab('tv')} />
+                <Text style={{ color: c.textDim }}>{tvEntry.broadcasts.map((b) => `${b.channel.name}${b.status === 'confirmed' ? '' : ' (ej bekräftad)'}`).join(' · ')}</Text>
+              </Card>
+            )}
             {keyEvents.length > 0 && <Card style={{ paddingHorizontal: space(4), paddingVertical: space(2) }}><EventTimeline events={keyEvents} homeId={f.home.id} /></Card>}
             {md.stats && (
               <Card style={{ padding: space(4), gap: space(4) }}>
@@ -153,33 +169,45 @@ export default function MatchCenter() {
         )}
 
         {tab === 'ratings' && (
-          <>
-            <Missing md={md} cap="playerMatchStats" />
-            {md.players && (['home', 'away'] as const).map((s) => {
-              const list = md.players!.filter((x) => x.teamId === f[s].id && x.minutes).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-              return (
-                <Card key={s}>
-                  <Text style={[font.h3, { color: c.text, padding: space(4) }]}>{f[s].name}</Text>
-                  {list.map((pl) => (
-                    <Pressable key={pl.player.id} onPress={() => router.push({ pathname: '/player/[id]', params: { id: pl.player.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2) }}>
-                      <Avatar uri={pl.player.photo} name={pl.player.name} size={32} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[font.body, { color: c.text }]}>{pl.player.name}</Text>
-                        <Text style={[font.tiny, { color: c.textFaint, fontWeight: '500' }]}>
-                          {pl.minutes}' {pl.goals ? `· ${pl.goals} mål ` : ''}{pl.assists ? `· ${pl.assists} assist ` : ''}{pl.keyPasses ? `· ${pl.keyPasses} nyckelpass ` : ''}{pl.duelsWon !== undefined && pl.duels ? `· ${pl.duelsWon}/${pl.duels} dueller` : ''}
-                        </Text>
-                      </View>
-                      {pl.rating !== undefined && (
-                        <View style={{ paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.sm, backgroundColor: pl.rating >= 7.5 ? c.win : pl.rating >= 6.5 ? c.warning : c.loss }}>
-                          <Text style={{ color: '#06110C', fontWeight: '800', fontSize: 13 }}>{pl.rating.toFixed(1)}</Text>
-                        </View>
-                      )}
-                    </Pressable>
-                  ))}
+          ratings.isPending ? <Loading label="Räknar betyg…" /> : unavailable(ratings.data) ? <UnavailableNote info={ratings.data} /> : dataOf(ratings.data) ? (
+            <RatingsView r={dataOf(ratings.data)!} names={{ home: { id: f.home.id, name: f.home.name }, away: { id: f.away.id, name: f.away.name } }} />
+          ) : null
+        )}
+
+        {tab === 'tv' && (
+          tv.isPending ? <Loading /> : unavailable(tv.data) ? <UnavailableNote info={tv.data} /> : tvEntry ? <TvEntryCard e={tvEntry} /> : null
+        )}
+
+        {tab === 'news' && (
+          news.isPending ? <Loading /> : news.data && unavailable(news.data) ? <UnavailableNote info={news.data} /> : news.data && 'data' in news.data && (
+            news.data.data.length ? news.data.data.slice(0, 15).map((cl) => <ClusterCard key={cl.id} cl={cl} />) : <Text style={{ color: c.textDim }}>Inga nyheter om matchen i anslutna källor.</Text>
+          )
+        )}
+
+        {tab === 'post' && (
+          post.isPending ? <Loading /> : unavailable(post.data) ? <UnavailableNote info={post.data} /> : dataOf(post.data) && (() => {
+            const a = dataOf(post.data)!;
+            return (
+              <>
+                <Card style={{ padding: space(4), gap: space(2) }}>
+                  <SectionHeader title="Vad avgjorde matchen" icon="flag" />
+                  {a.findings.length ? a.findings.map((x) => <Text key={x} style={{ color: c.text, lineHeight: 21 }}>• {x}</Text>) : <Text style={{ color: c.textDim }}>För lite matchdata för en eftermatchanalys.</Text>}
                 </Card>
-              );
-            })}
-          </>
+                {a.keyStats.length > 0 && (
+                  <Card style={{ padding: space(4), gap: space(4) }}>
+                    {a.keyStats.map((k) => <CompareBar key={k.key} label={STAT_LABEL[k.key] ?? k.key} home={k.home} away={k.away} format={(v) => (k.key === 'possession' || k.key === 'passAccuracy' ? `${v}%` : k.key === 'xg' ? v.toFixed(2) : String(v))} />)}
+                  </Card>
+                )}
+                {a.ratings?.manOfTheMatch && <Card style={{ padding: space(4) }}><Text style={{ color: c.text }}>Bäst enligt appens betyg: <Text style={{ fontWeight: '700' }}>{a.ratings.manOfTheMatch.name}</Text> ({a.ratings.manOfTheMatch.rating.toFixed(1)})</Text></Card>}
+                {a.ratingsUnavailable && <UnavailableNote compact info={a.ratingsUnavailable} />}
+                {a.missing.length > 0 && <UnavailableNote compact info={`Saknas i källan: ${a.missing.map((m) => capabilityText(m as Capability)).join(' ')}`} />}
+                <Pressable onPress={() => router.push({ pathname: '/ai', params: { fixtureId: f.id, title: `${f.home.name} – ${f.away.name}` } })} style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+                  <Ionicons name="sparkles" size={16} color={c.accent} />
+                  <Text style={[font.small, { color: c.accent }]}>Fråga AI varför matchen slutade så</Text>
+                </Pressable>
+              </>
+            );
+          })()
         )}
 
         {tab === 'impact' && (
@@ -238,6 +266,11 @@ export default function MatchCenter() {
                 </Card>
               </>
             )}
+          </>
+        )}
+
+        {tab === 'tactical' && (
+          <>
             <Card style={{ padding: space(4), gap: space(2) }}>
               <SectionHeader title="Taktisk analys" icon="git-network" />
               {md.lineups?.length ? <Text style={{ color: c.textDim }}>Formationer: {md.lineups.map((l) => `${l.teamId === f.home.id ? f.home.shortName ?? f.home.name : f.away.shortName ?? f.away.name} ${l.formation ?? '?'}`).join(' · ')}</Text> : null}
