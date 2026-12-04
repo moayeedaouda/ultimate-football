@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { NewsCluster, SavedXI, XIAnalysis } from '@ufa/core';
-import { ANALYST_MODEL } from './analyst.js';
+import { analystModel } from './analyst.js';
 
 /**
  * Mindre AI-uppgifter med strukturerat svar:
@@ -11,7 +11,7 @@ import { ANALYST_MODEL } from './analyst.js';
 
 async function structured<T>(client: Pick<Anthropic, 'beta'>, system: string, user: string, schema: Record<string, unknown>): Promise<T> {
   const res = await client.beta.messages.create({
-    model: ANALYST_MODEL,
+    model: analystModel(),
     max_tokens: 4000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
@@ -57,7 +57,7 @@ Citera inte lÃ¥nga stycken; formulera med egna ord. Under "perspectives": hur kÃ
     sentences: valid,
     perspectives: out.perspectives.filter((p) => items.some((i) => i.source === p.source)),
     status: c.status,
-    model: ANALYST_MODEL,
+    model: analystModel(),
     removed: out.sentences.length - valid.length,
   };
 }

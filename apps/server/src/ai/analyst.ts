@@ -3,7 +3,7 @@ import { type DataHub } from '@ufa/core';
 import { ANALYST_TOOLS, runTool, type ToolContext } from './tools.js';
 
 /**
- * AI-fotbollsanalytikern. Claude får ENDAST svara på faktafrågor utifrån data som hämtas via
+ * AI-fotbollsanalytikern. Modellen får ENDAST svara på faktafrågor utifrån data som hämtas via
  * verktygen (vårt datalager) – aldrig ur minnet. Svaret är strukturerat så att appen kan visa
  * fakta, statistiska slutsatser, taktiska tolkningar och prognoser separat.
  *
@@ -11,7 +11,8 @@ import { ANALYST_TOOLS, runTool, type ToolContext } from './tools.js';
  * och redovisas som dataluckor, så att hallucinerade "fakta" aldrig visas som fakta.
  */
 
-export const ANALYST_MODEL = 'test-model';
+/** Modellen anges i serverns .env (AI_MODEL) – se apps/server/.env.example. */
+export const analystModel = (): string => process.env.AI_MODEL ?? '';
 
 export interface AnalystAnswer {
   summary: string;
@@ -118,7 +119,7 @@ export class FootballAnalyst {
 
     for (let round = 0; round <= maxRounds; round++) {
       const response = await this.client.beta.messages.create({
-        model: ANALYST_MODEL,
+        model: analystModel(),
         max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',

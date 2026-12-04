@@ -14,7 +14,7 @@ Legend: **✅ Done & tested** · **🔑 Code done, needs an API key/account** ·
 - `npx expo export --platform web` builds. The web version was clicked through in Chromium (Playwright) in dark and light mode: home, matches, league, match, team, search, AI, settings. No console errors. Screenshots are in `docs/screenshots/`.
 - The server was run against live data from openfootball: tables, fixtures, team pages, search with typos, and predictions.
 - AI flow in a browser test: with a scripted model response, the answer rendered in its sections, and an ungrounded "fact" was removed and shown as a data gap.
-- **Not tested:** native builds on a real iPhone or Android device (needs Xcode/EAS), and real calls to API-Football, football-data, Claude, ScoreBat and Supabase (no keys in this environment). Those adapters are tested against recorded or documented response formats.
+- **Not tested:** native builds on a real iPhone or Android device (needs Xcode/EAS), and real calls to API-Football, football-data, the Anthropic API, ScoreBat and Supabase (no keys in this environment). Those adapters are tested against recorded or documented response formats.
 
 ## Per section of the specification
 
@@ -30,7 +30,7 @@ Legend: **✅ Done & tested** · **🔑 Code done, needs an API key/account** ·
 | 8 | Team profile | ✅ / 🔑 | Results, upcoming matches, form. Squad and injuries require API-Football. |
 | 9 | Leagues & tables | ✅ | Zones (CL/EL/UECL/relegation/play-off), form view, top scorers and assists (🔑), adapts to screen width. |
 | 10 | News | 🔑📄 | RSS/Atom with source, time and link. Only a summary of at most 280 characters is shown, never full articles. **Requires licensed feeds** in `NEWS_FEEDS`; sources without `licensed: true` are ignored. Categorisation, team tagging and deduplication are done. |
-| 11 | AI analyst | 🔑 | Claude with 12 data tools. Answers are split into facts, statistics, tactics, predictions and data gaps, with grounding checked on the server. Context comes from the current screen. **Requires `ANTHROPIC_API_KEY`.** |
+| 11 | AI analyst | 🔑 | AI model with 12 data tools. Answers are split into facts, statistics, tactics, predictions and data gaps, with grounding checked on the server. Context comes from the current screen. **Requires `ANTHROPIC_API_KEY`.** |
 | 12 | AI predictions | ✅ | Validated per league via walk-forward backtest (table below). Uncertainty and validation figures are always shown. No probabilities are shown for a league without enough data. |
 | 13 | Player comparison | 🔑 | Per 90, minimum 450 minutes, metrics by position. Warns when positions, minutes or competitions differ. |
 | 14 | Tactical analysis | ✅ / ⛔ | Formations and lineup on a pitch (🔑), and AI interpretations clearly marked as interpretations. **Heatmaps, shot maps, pass networks and pressing data are not built.** They need event data with coordinates (Opta/Stats Perform, StatsBomb, Sportradar), see DATA_PROVIDERS.md. |
@@ -97,7 +97,7 @@ Phase 2 is the second specification: TV guide, news centre, transparent ratings,
 
 ### Known limitations (phase 2)
 
-- Only openfootball was reachable in the build environment. API-Football, Sportmonks, EPG feeds, news feeds and Claude were not called for real.
+- Only openfootball was reachable in the build environment. API-Football, Sportmonks, EPG feeds, news feeds and the Anthropic API were not called for real.
 - There is no alias table between providers yet, so names such as "Man City" and "Manchester City FC" are matched by text only.
 - No native build (iOS/Android) has been tested.
 
@@ -117,7 +117,7 @@ Phase 3 takes the strongest features from the established apps (FotMob, Sofascor
 | "Vem vinner?" fan vote | Forza Football, Sofascore, 365Scores | ✅ / 🔑 | Browser and API tests. One vote per anonymous device, which can be changed until kickoff and is closed after. Shares are shown only from 10 votes, and the result is clearly labelled "inte en prognos". Votes are stored in memory, or in Supabase via migration `0003_votes.sql`. "Radera mina data" also deletes the device's votes. |
 | Calendar subscription (.ics) | Many apps ("add to calendar") | ✅ | Real data, as valid iCalendar: line folding, escaping, all-day events when the time is unknown, and no result in the title. |
 | Spoiler-free mode | Several apps | ✅ | Browser test. Results, events, statistics and ratings are hidden in match rows, cards, the match page, the bracket and the timeline until you reveal each match. Lineups and TV are still shown. |
-| AI tools | – | ✅ / 🔑 | `get_season_simulation`, `get_streaks` and `get_table_view` return sourced data (tested). Answers from Claude need `ANTHROPIC_API_KEY`. |
+| AI tools | – | ✅ / 🔑 | `get_season_simulation`, `get_streaks` and `get_table_view` return sourced data (tested). Answers from the AI model need `ANTHROPIC_API_KEY`. |
 
 **Deliberately not built:**
 

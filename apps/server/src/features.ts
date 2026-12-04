@@ -120,7 +120,7 @@ export function registerFeatureRoutes(app: Hono, s: FeatureServices) {
     return cl ? c.json(cl) : c.json({ error: 'Hittades inte' }, 404);
   });
   app.post('/news/clusters/:id/summary', async (c) => {
-    if (!s.ai) return c.json({ error: 'AI är inte konfigurerad (ANTHROPIC_API_KEY saknas).', code: 'not-configured' }, 503);
+    if (!s.ai) return c.json({ error: 'AI är inte konfigurerad (ANTHROPIC_API_KEY eller AI_MODEL saknas).', code: 'not-configured' }, 503);
     const cl = await s.news.cluster(c.req.param('id'));
     if (!cl) return c.json({ error: 'Hittades inte' }, 404);
     try {
@@ -380,7 +380,7 @@ export function registerFeatureRoutes(app: Hono, s: FeatureServices) {
     const analysis = analyzeXI(body.xi);
     let ai = null, aiError: string | undefined;
     if (body.ai) {
-      if (!s.ai) aiError = 'AI är inte konfigurerad (ANTHROPIC_API_KEY saknas).';
+      if (!s.ai) aiError = 'AI är inte konfigurerad (ANTHROPIC_API_KEY eller AI_MODEL saknas).';
       else ai = await analyzeXIWithAI(s.ai, body.xi, analysis).catch((e) => { aiError = (e as Error).message; return null; });
     }
     return c.json({ analysis, ai, aiError });

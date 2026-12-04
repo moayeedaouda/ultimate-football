@@ -44,7 +44,7 @@ const app = createApp({ hub, live, news, video, devices, analyst, tv, ai, votes,
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {
   console.log(`Ultimate Football API på http://localhost:${info.port}`);
   console.log(`Datakällor: ${providers.map((p) => p.label).join(', ')}`);
-  console.log(`AI: ${analyst ? 'på' : 'av (ANTHROPIC_API_KEY saknas)'} | Nyheter: ${news.configured ? cfg.newsFeeds.length + ' flöden' : 'av'} | TV: ${tv.configured ? 'på' : 'av'} | Video: ${video.configured ? 'på' : 'av'}`);
+  console.log(`AI: ${analyst ? 'på' : 'av (ANTHROPIC_API_KEY eller AI_MODEL saknas)'} | Nyheter: ${news.configured ? cfg.newsFeeds.length + ' flöden' : 'av'} | TV: ${tv.configured ? 'på' : 'av'} | Video: ${video.configured ? 'på' : 'av'}`);
   if (cfg.demoData) console.log('OBS: TESTDATA är påslaget (DEMO_DATA=1) – påhittade lag visas, tydligt märkta.');
   void hub.warmSearch().catch(() => undefined);
 });

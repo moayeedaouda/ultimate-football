@@ -199,7 +199,7 @@ export function createApp(s: Services) {
   // --- AI ---
   const buckets = new Map<string, { tokens: number; at: number }>();
   app.post('/ai/ask', async (c) => {
-    if (!s.analyst) return c.json({ error: 'AI-analytikern är inte konfigurerad (ANTHROPIC_API_KEY saknas).', code: 'not-configured' }, 503);
+    if (!s.analyst) return c.json({ error: 'AI-analytikern är inte konfigurerad (ANTHROPIC_API_KEY eller AI_MODEL saknas).', code: 'not-configured' }, 503);
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
     const b = buckets.get(ip) ?? { tokens: 10, at: Date.now() };
     b.tokens = Math.min(10, b.tokens + ((Date.now() - b.at) / 60_000) * 5);

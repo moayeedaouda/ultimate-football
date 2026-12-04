@@ -62,7 +62,8 @@ describe('HTTP-API', () => {
   });
 });
 
-describe('AI-analytiker (Claude-klient mockad)', () => {
+describe('AI-analytiker (AI-klient mockad)', () => {
+  process.env.AI_MODEL = 'test-model';
   it('kör verktygsloop mot datalagret och returnerar strukturerat, belagt svar', async () => {
     const { hub } = services();
     const calls: Array<Record<string, unknown>> = [];

@@ -65,7 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiFootballKey: env.API_FOOTBALL_KEY || undefined,
     apiFootballMode: env.API_FOOTBALL_MODE === 'rapidapi' ? 'rapidapi' : 'direct',
     footballDataKey: env.FOOTBALL_DATA_KEY || undefined,
-    aiEnabled: !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE),
+    aiEnabled: !!env.AI_MODEL && !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE),
     newsFeeds: feeds,
     scorebatToken: env.SCOREBAT_TOKEN || undefined,
     supabaseUrl: env.SUPABASE_URL || undefined,

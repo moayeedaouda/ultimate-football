@@ -98,7 +98,7 @@ export default function Analyst() {
             <Text style={[font.small, { color: c.text, flex: 1 }]}>Sammanhang: {params.title}</Text>
           </View>
         )}
-        {sources.data && !sources.data.ai && <UnavailableNote info={{ reason: 'not-configured', message: 'AI-analytikern är inte aktiverad på servern (ANTHROPIC_API_KEY saknas).' }} />}
+        {sources.data && !sources.data.ai && <UnavailableNote info={{ reason: 'not-configured', message: 'AI-analytikern är inte aktiverad på servern (ANTHROPIC_API_KEY eller AI_MODEL saknas).' }} />}
         {turns.length === 0 && (
           <Card style={{ padding: space(4), gap: space(3) }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>

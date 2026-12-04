@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bygger en självständig webbdemo av appen (för en claude.ai-sida eller valfri statisk värd):
+# Bygger en självständig webbdemo av appen (för valfri statisk webbvärd):
 # Expo-webbexport + API:t i webbläsaren (shim.js) + ögonblicksbild av openfootball (data/).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
